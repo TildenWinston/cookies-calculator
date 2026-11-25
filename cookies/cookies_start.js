@@ -7829,12 +7829,17 @@ Game.permanentUpgradeSlotNames.forEach(function (name, index) {
 
 	$(select).on("change", function () {
 		var id = parseInt(this.value, 10);
+		var previousId = Game.permanentUpgrades[index];
 		for (var i = 0; i < Game.permanentUpgrades.length; i++) {
 			if (i !== index && id !== -1 && Game.permanentUpgrades[i] === id) {
 				Game.permanentUpgrades[i] = -1;
 			}
 		}
 		Game.permanentUpgrades[index] = id;
+		var previous = Game.GetUpgrade(previousId);
+		if (previous && previousId !== id && Game.permanentUpgrades.indexOf(previousId) === -1) {
+			previous.setBought(false);
+		}
 		var upgrade = Game.GetUpgrade(id);
 		if (upgrade) {
 			upgrade.setBought(true);

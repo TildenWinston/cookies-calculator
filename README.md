@@ -10,6 +10,6 @@ python -m http.server 8000
 
 Then visit `http://localhost:8000/cookies/cookies.html`. The library paths in the HTML were changed to relative paths so the site also works under a URL prefix.
 
-In the Prestige tab, enable a permanent upgrade slot and choose its upgrade under **Permanent upgrade assignments**. Choosing an upgrade enables it; changing or clearing the assignment leaves it enabled. Assignments are included in calculator saves and imported from Cookie Clicker saves. Born again mode ignores them.
+In the Prestige tab, enable a permanent upgrade slot and choose its upgrade under **Permanent upgrade assignments**. Choosing an upgrade enables it; changing or clearing the assignment disables the previous upgrade unless another slot uses it. Assignments are included in calculator saves and imported from Cookie Clicker saves. Born again mode ignores them.
 
 The original author states that the code is MIT-licensed; see [license.txt](license.txt). Cookie Clicker and its artwork belong to their respective owners; third-party libraries retain their own notices.
