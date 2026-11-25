@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Save import regression checks</title></head>
+<body>
+<h1>Save import regression checks</h1>
+<pre id="results">Running...</pre>
+<iframe id="calculator" src="../cookies.html" title="Calculator under test" hidden></iframe>
+<script>
+"use strict";
+document.getElementById("calculator").onload = function () {
+	var win = this.contentWindow;
+	var game = win.Game;
+	var results = [];
+	var alerts = [];
+	win.alert = function (message) { alerts.push(message); };
+	function assert(condition, message) {
+		if (!condition) { throw new Error(message); }
+	}
+	function test(name, run) {
+		alerts = [];
+		try {
+			run();
+			results.push("PASS " + name);
+		} catch (error) {
+			results.push("FAIL " + name + ": " + error.message);
+		}
+	}
+	function mobile() {
+		return {
+			lastVersion: 8, runStart: 1700000000000, seed: "abcde",
+			cookies: 12345, cookiesEarned: 1e20, cookiesReset: 1e18,
+			pledges: 3, santaLevel: 14, seasonUses: 2, season: "christmas",
+			dragonLevel: 5, dragonAura: 1, dragonAura2: 0,
+			permanentUpgrades: [0, -1, -1, -1, -1],
+			buildings: {Grandma: {amount: 12}, Cursor: {amount: 34}},
+			upgrades: {0: 3, 1: 2, 2: 1, 3: 0, 99999: 3},
+			achievs: {0: 1, 1: 0, 99999: 1},
+			wrinklers: [{s: 50, t: 0}, {s: 0, t: 0}, {s: 100, t: 1}],
+			buffs: [{type: "clot", tm: 146, t: 142.728, p: 0.5}]
+		};
+	}
+	function encode(data) { return win.utf8_to_b64(JSON.stringify(data)); }
+	function input(id) { return win.document.getElementById(id).parsedValue; }
+
+	test("Mobile fields, named buildings, flags, wrinklers, and buffs", function () {
+		var data = mobile();
+		data.upgrades[game.GetUpgrade("Permanent upgrade slot I").id] = 3;
+		assert(game.importSave(encode(data)), "Import failed");
+		assert(alerts.length === 0, "Unexpected alert: " + alerts.join(", "));
+		assert(game.Objects.Cursor.amount === 34 && game.Objects.Grandma.amount === 12, "Building name mapping");
+		assert(game.Objects.Farm.amount === 0, "Missing building should reset");
+		assert(game.cookiesBaked === 1e20 && input("cookiesReset") === 1e18, "Cookie totals");
+		assert(game.startDate === data.runStart && game.seed === data.seed, "Session stats");
+		assert(game.prestige === Math.floor(game.HowMuchPrestige(1e18)), "Prestige");
+		assert(game.pledges === 3 && game.seasonUses === 2 && game.season === "christmas", "Season stats");
+		assert(game.santaLevel === 14 && game.dragonLevel === 5 && game.dragonAura === 1, "Santa/dragon");
+		assert(game.permanentUpgrades[0] === 0 && game.UpgradesById[0].isPerm, "Permanent slot");
+		assert(game.UpgradesById[0].bought && game.UpgradesById[0].unlocked, "State 3");
+		assert(!game.UpgradesById[1].bought && game.UpgradesById[1].unlocked, "State 2");
+		assert(game.UpgradesById[2].bought, "State 1");
+		assert(!game.UpgradesById[3].bought, "State 0");
+		assert(game.AchievementsById[0].won && !game.AchievementsById[29].won, "Achievements");
+		assert(input("numWrinklersIn") === 2, "Active wrinklers");
+		assert(game.Buffs.Clot.multCpS === 0.5 && Math.abs(game.Buffs.Clot.time / game.fps - 142.728) < 1e-8, "Buff power/duration");
+	});
+
+	test("Whitespace and re-import retain the mobile export", function () {
+		var code = encode(mobile());
+		assert(game.importSave(" \n" + code.slice(0, 40) + "\r\n" + code.slice(40) + "\n"), "Whitespace import");
+		assert(game.storedImport === code, "Stored export");
+		game.Objects.Cursor.amount = 99;
+		assert(game.importSave(game.storedImport) && game.Objects.Cursor.amount === 34, "Re-import");
+	});
+
+	test("Mobile import clears desktop-only state and absent collections", function () {
+		game.Objects.Cursor.level = 10;
+		game.setInput("#lumpsIn", 50);
+		game.setInput("#heraldsIn", 100);
+		var data = mobile();
+		delete data.permanentUpgrades;
+		delete data.wrinklers;
+		delete data.buffs;
+		assert(game.importSave(encode(data)), "Import failed");
+		assert(game.Objects.Cursor.level === 0 && game.lumps === 0 && game.heralds === 0, "Desktop-only state not reset");
+		assert(game.permanentUpgrades.every(function (id) { return id === -1; }), "Slots not reset");
+		assert(input("numWrinklersIn") === 0 && Object.keys(game.Buffs).length === 0, "Wrinklers/buffs not reset");
+	});
+
+	test("Malformed mobile saves fail without changing calculator state", function () {
+		[
+			function (data) { delete data.buildings; },
+			function (data) { data.buildings.Cursor.amount = "invalid"; },
+			function (data) { data.upgrades[0] = 4; },
+			function (data) { data.achievs[0] = 2; },
+			function (data) { data.cookies = null; },
+			function (data) { data.permanentUpgrades = [-2, -1, -1, -1, -1]; },
+			function (data) { data.buffs[0].p = "invalid"; }
+		].forEach(function (mutate) {
+			var data = mobile();
+			mutate(data);
+			var before = game._serializeCalc();
+			var stored = game.storedImport;
+			assert(!game.importSave(encode(data)), "Invalid data accepted");
+			assert(game._serializeCalc() === before && game.storedImport === stored, "Failed import changed state");
+		});
+		assert(alerts.length === 7, "Missing error alerts");
+		assert(!game.importSave(win.utf8_to_b64("{broken")), "Broken JSON accepted");
+	});
+
+	test("Desktop game exports and calculator saves still round-trip", function () {
+		assert(game.importSave(encode(mobile())), "Setup failed");
+		var state = game._serializeCalc();
+		assert(game.importSave(win.encodeSave(game.version + "||" + state)), "Desktop import failed");
+		assert(game._serializeCalc() === state, "Desktop state changed");
+		var file = JSON.stringify({format: "cookies-calculator", version: 1, gameVersion: game.version, state: state});
+		var previous = win.localStorage.getItem("CCalc.CalcSave");
+		try {
+			assert(game._importCalcFile(file), "Calculator file import failed");
+			assert(game._serializeCalc() === state, "Calculator state changed");
+		} finally {
+			if (previous === null) { win.localStorage.removeItem("CCalc.CalcSave"); }
+			else { win.localStorage.setItem("CCalc.CalcSave", previous); }
+		}
+	});
+
+	document.getElementById("results").textContent = results.join("\n");
+	window.testResults = results;
+};
+</script>
+</body>
+</html>
