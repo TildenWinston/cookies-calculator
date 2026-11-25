@@ -3150,6 +3150,101 @@ function parseBoolean(n) {
 
 var clearSpaceRgx = /\s/g;
 
+function convertMobileSave(data) {
+	function number(value, fallback) {
+		if (typeof value === "undefined" && typeof fallback !== "undefined") { return fallback; }
+		if (typeof value !== "number" || !isFinite(value) || value < 0) {
+			throw new Error("Invalid numeric field in mobile save.");
+		}
+		return value;
+	}
+	function record(value) {
+		if (!value || typeof value !== "object" || Array.isArray(value)) {
+			throw new Error("Invalid collection in mobile save.");
+		}
+		return value;
+	}
+
+	record(data);
+	number(data.lastVersion);
+	record(data.buildings);
+	record(data.upgrades);
+	record(data.achievs);
+	if (typeof data.seed !== "string" || /[|;]/.test(data.seed)) {
+		throw new Error("Invalid seed in mobile save.");
+	}
+
+	var fields = [];
+	fields[0] = number(data.cookies);
+	fields[1] = number(data.cookiesEarned);
+	fields[8] = number(data.cookiesReset, 0);
+	fields[10] = number(data.pledges, 0);
+	fields[18] = number(data.santaLevel, 0);
+	fields[21] = number(data.seasonUses, 0);
+	if (typeof data.season !== "undefined" && ["", "christmas", "halloween", "valentines", "easter", "fools"].indexOf(data.season) === -1) {
+		throw new Error("Invalid season in mobile save.");
+	}
+	fields[22] = data.season || "";
+	if (typeof data.wrinklers !== "undefined" && !Array.isArray(data.wrinklers)) {
+		throw new Error("Invalid wrinklers in mobile save.");
+	}
+	fields[24] = (data.wrinklers || []).filter(function (wrinkler) {
+		return number(record(wrinkler).s) > 0;
+	}).length;
+	fields[29] = 0;
+	var permanent = data.permanentUpgrades;
+	if (typeof permanent !== "undefined" && (!Array.isArray(permanent) || permanent.length !== 5)) {
+		throw new Error("Invalid permanent upgrades in mobile save.");
+	}
+	for (var i = 0; i < 5; i++) {
+		var id = permanent ? permanent[i] : -1;
+		if (typeof id !== "number" || !isFinite(id) || id < -1 || Math.floor(id) !== id) {
+			throw new Error("Invalid permanent upgrade in mobile save.");
+		}
+		fields[30 + i] = id;
+	}
+	fields[35] = number(data.dragonLevel, 0);
+	fields[36] = number(data.dragonAura, 0);
+	fields[37] = number(data.dragonAura2, 0);
+	// Mobile has no sugar lumps, heralds, building levels, or minigames.
+	fields[42] = -1;
+	fields[48] = 0;
+
+	var buildings = Game.ObjectsById.map(function (building) {
+		var saved = data.buildings[building.name];
+		var amount = typeof saved === "undefined" ? 0 : number(record(saved).amount);
+		if (Math.floor(amount) !== amount) { throw new Error("Invalid building amount in mobile save."); }
+		return amount + ",,,0,,,;";
+	}).join("");
+	var upgrades = Game.UpgradesById.map(function (upgrade) {
+		var state = number(data.upgrades[upgrade.id], 0);
+		if (state > 3 || Math.floor(state) !== state) { throw new Error("Invalid upgrade in mobile save."); }
+		// Mobile stores the unlocked bit before the bought bit: 2 = available, 3 = bought.
+		return String((state >> 1) & 1) + String(state & 1);
+	}).join("");
+	var achievements = Game.AchievementsById.map(function (achieve) {
+		var won = number(data.achievs[achieve.id], 0);
+		if (won !== 0 && won !== 1) { throw new Error("Invalid achievement in mobile save."); }
+		return won;
+	}).join("");
+	if (typeof data.buffs !== "undefined" && !Array.isArray(data.buffs)) {
+		throw new Error("Invalid buffs in mobile save.");
+	}
+	var buffs = (data.buffs || []).map(function (buff) {
+		record(buff);
+		// Only these mobile buffs share the desktop (duration, power) arguments.
+		if (["frenzy", "blood frenzy", "clot", "dragon harvest", "everything must go", "click frenzy", "dragonflight"].indexOf(buff.type) === -1) {
+			return "";
+		}
+		var time = number(buff.t);
+		var power = number(buff.p);
+		return time > 0 ? Game.BuffTypesByName[buff.type].id + "," + time * Game.fps + ",," + power + ";" : "";
+	}).join("");
+
+	return Game.version + "||" + number(data.runStart) + ";;;;" + data.seed + "||" +
+		fields.join(";") + "|" + buildings + "|" + upgrades + "|" + achievements + "|" + buffs;
+}
+
 Game.importSave = function (saveCode) {
 	var save = saveCode || prompt("Please paste in the code that was given to you on save export.", "");
 	if (!save || typeof save !== "string") {
@@ -3160,6 +3255,15 @@ Game.importSave = function (saveCode) {
 	var toStore = save; //save now write later, just in case of error
 	save = decodeSave(save);
 	if (!save) { return false; }
+
+	if (save.trim().charAt(0) === "{") {
+		try {
+			save = convertMobileSave(JSON.parse(save));
+		} catch (error) {
+			alert("Invalid mobile save: " + error.message);
+			return false;
+		}
+	}
 
 	var success = _importSave(save);
 	if (success) {
