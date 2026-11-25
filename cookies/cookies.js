@@ -285,6 +285,7 @@ var Game = {
 	minCumulative: 0, //minimum cookies needed for everything (see getMinCumulative method)
 	minCumulativeOffset: 0, //used to try to prevent minCumulative from being excessively wrong large due to saves from old game versions
 	permanentUpgrades: [-1, -1, -1, -1, -1], //used for calculating min cumulative
+	permanentUpgradeSlotNames: ["I", "II", "III", "IV", "V"],
 	includeDragonSacrifices: true, //whether to include the cost of sacrificing buildings to train Krumblor (if relevant)
 
 	Buffs: {},
@@ -1746,7 +1747,6 @@ Game.update = function () {
 			upgrade.runFunc();
 		}
 
-		upgrade.isPerm = false;
 		upgrade.statsStr = null;
 		upgrade.cpsObj = null;
 		upgrade.cps = 0;
@@ -1779,14 +1779,8 @@ Game.update = function () {
 		}
 	}
 
-	if (Game.ascensionMode !== 1) {
-		for (i = 0; i < Game.permanentUpgrades.length; i++) {
-			upgrade = Game.GetUpgrade(Game.permanentUpgrades[i]);
-			if (upgrade) {
-				upgrade.isPerm = true;
-			}
-		}
-	}
+	Game.setPermanentUpgradeFlags();
+	Game.updatePermanentUpgradeSlots();
 
 	byId("numUpgrades").innerHTML = Game.UpgradesOwned + " / " + Game.maxCountedUpgrades + " (" +
 		Math.floor((Game.UpgradesOwned / Game.maxCountedUpgrades) * 100) + "%)";
@@ -3060,6 +3054,22 @@ Game.sortAndFilterUpgrades = function () {
 //assumes everything is bought with current price reduction upgrades
 //(including the very upgrades that provide said reduction 'cause to do otherwise is a pain)
 //also to set a difference when importing just in case the save is from a version with different prices and this voodoo would be thrown off
+Game.setPermanentUpgradeFlags = function () {
+	var i, upgrade;
+	for (i = 0; i < Game.UpgradesById.length; i++) {
+		Game.UpgradesById[i].isPerm = false;
+	}
+	if (Game.ascensionMode !== 1) {
+		for (i = 0; i < Game.permanentUpgrades.length; i++) {
+			upgrade = Game.GetUpgrade(Game.permanentUpgrades[i]);
+			var slot = Game.GetUpgrade("Permanent upgrade slot " + Game.permanentUpgradeSlotNames[i]);
+			if (upgrade && slot && slot.bought) {
+				upgrade.isPerm = true;
+			}
+		}
+	}
+};
+
 Game.getMinCumulative = function () {
 	var cumu = 0, upgrade, i;
 	for (i = 0; i < Game.ObjectsById.length; i++) {
@@ -3371,6 +3381,7 @@ function _importSave(save, noAlerts) {
 		}
 	}
 
+	Game.setPermanentUpgradeFlags();
 	Game.setPriceMultArrays();
 	var minCumu = Game.getMinCumulative() + importCookies;
 	Game.minCumulativeOffset = Math.max(minCumu - cookiesBaked, 0);

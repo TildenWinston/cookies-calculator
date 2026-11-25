@@ -7806,6 +7806,67 @@ $("#recalcButton").on("click", function () {
 	Game.scheduleUpdate();
 });
 
+var permanentSlotSelects = [];
+var permanentUpgradeOptions = Game.UpgradesById.filter(function (upgrade) {
+	return !upgrade.hidden && !upgrade.noBuy && !upgrade.priceLumps &&
+		upgrade.pool !== "prestige" && upgrade.pool !== "toggle" && upgrade.pool !== "debug";
+}).sort(function (a, b) {
+	return a.dname.localeCompare(b.dname);
+});
+
+Game.permanentUpgradeSlotNames.forEach(function (name, index) {
+	var label = document.createElement("label");
+	var select = document.createElement("select");
+	label.appendChild(document.createTextNode("Slot " + name + ": "));
+	select.appendChild(new Option("None", "-1"));
+	permanentUpgradeOptions.forEach(function (upgrade) {
+		select.appendChild(new Option(upgrade.dname, upgrade.id));
+	});
+	label.appendChild(select);
+	byId("permanentUpgradeSlots").appendChild(label);
+	byId("permanentUpgradeSlots").appendChild(document.createElement("br"));
+	permanentSlotSelects.push(select);
+
+	$(select).on("change", function () {
+		var id = parseInt(this.value, 10);
+		var previousId = Game.permanentUpgrades[index];
+		for (var i = 0; i < Game.permanentUpgrades.length; i++) {
+			if (i !== index && id !== -1 && Game.permanentUpgrades[i] === id) {
+				Game.permanentUpgrades[i] = -1;
+			}
+		}
+		Game.permanentUpgrades[index] = id;
+		var previous = Game.GetUpgrade(previousId);
+		if (previous && previousId !== id && Game.permanentUpgrades.indexOf(previousId) === -1) {
+			previous.setBought(false);
+		}
+		var upgrade = Game.GetUpgrade(id);
+		if (upgrade) {
+			upgrade.setBought(true);
+		}
+		Game.scheduleUpdate();
+	});
+});
+
+Game.updatePermanentUpgradeSlots = function () {
+	permanentSlotSelects.forEach(function (select, index) {
+		var id = Game.permanentUpgrades[index];
+		var oldExtra = select.querySelector("option[data-imported]");
+		if (oldExtra) { select.removeChild(oldExtra); }
+		if (id !== -1 && !Array.prototype.some.call(select.options, function (option) {
+			return option.value === String(id);
+		})) {
+			var upgrade = Game.GetUpgrade(id);
+			var extra = new Option(upgrade ? upgrade.dname : "Unknown upgrade #" + id, id);
+			extra.setAttribute("data-imported", "true");
+			select.appendChild(extra);
+		}
+		select.value = String(id);
+		select.disabled = Game.ascensionMode === 1 ||
+			!Game.GetUpgrade("Permanent upgrade slot " + Game.permanentUpgradeSlotNames[index]).bought;
+	});
+};
+
 $("select.recalc").change(function () {
 	Game.scheduleUpdate();
 	return false;
