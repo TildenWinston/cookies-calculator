@@ -7899,6 +7899,38 @@ $("#calcLoad").on("click", function () {
 	Game._loadCalc();
 });
 
+$("#calcExport").on("click", function () {
+	Game.scheduleUpdate(0, function () {
+		var data = {
+			format: "cookies-calculator",
+			version: 1,
+			gameVersion: Game.version,
+			state: Game._serializeCalc()
+		};
+		var url = URL.createObjectURL(new Blob([JSON.stringify(data)], {type: "application/json"}));
+		var link = document.createElement("a");
+		link.href = url;
+		link.download = "cookies-calculator-save.json";
+		document.body.appendChild(link);
+		link.click();
+		document.body.removeChild(link);
+		setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+	});
+});
+
+$("#calcFileInput").on("change", function (ev) {
+	if (!ev.target.files.length) { return; }
+	var reader = new FileReader();
+	reader.onload = function () {
+		Game._importCalcFile(reader.result);
+	};
+	reader.onerror = function () {
+		alert("Could not read the calculator save file.");
+	};
+	reader.readAsText(ev.target.files[0]);
+	ev.target.value = "";
+});
+
 $("#calcClearSave").on("click", function () {
 	localStorage.removeItem("CCalc.CalcSave");
 	$("#calcLoad, #calcClearSave").addClass("hidden");

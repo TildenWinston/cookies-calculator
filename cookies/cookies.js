@@ -3395,7 +3395,7 @@ function _importSave(save, noAlerts) {
 }
 
 
-Game._saveCalc = function () {
+Game._serializeCalc = function () {
 
 	var i;
 
@@ -3470,8 +3470,58 @@ Game._saveCalc = function () {
 		}
 	}
 
-	localStorage.setItem("CCalc.CalcSave", LZString.compressToBase64(save));
+	return save;
+};
+
+Game._saveCalc = function () {
+	localStorage.setItem("CCalc.CalcSave", LZString.compressToBase64(Game._serializeCalc()));
 	$("#calcLoad, #calcClearSave").removeClass("hidden");
+};
+
+Game._importCalcFile = function (text) {
+	var data;
+	try {
+		data = JSON.parse(text);
+	} catch (error) {
+		alert("Invalid calculator save file.");
+		return false;
+	}
+
+	if (!data || data.format !== "cookies-calculator" || data.version !== 1 ||
+		typeof data.gameVersion !== "number" || !isFinite(data.gameVersion) ||
+		data.gameVersion < 2.0046 || typeof data.state !== "string") {
+		alert("Invalid calculator save file.");
+		return false;
+	}
+	if (data.gameVersion > Game.version) {
+		alert("This calculator save was created with a newer game version.");
+		return false;
+	}
+
+	var parts = data.state.split("|");
+	if (parts.length !== 7 || parts[0].split(";").length < 5 || parts[1] !== "" ||
+		parts[2].split(";").length < 49 || !parts[3] ||
+		!/^[01]+$/.test(parts[4]) || !/^[01]+$/.test(parts[5])) {
+		alert("Invalid calculator save file.");
+		return false;
+	}
+
+	var buildings = parts[3].split(";");
+	if (buildings.pop() !== "" || !buildings.length || buildings.some(function (building) {
+		var fields = building.split(",");
+		return fields.length < 7 || fields[0] === "" || fields[3] === "" ||
+			!isFinite(Number(fields[0])) || !isFinite(Number(fields[3]));
+	})) {
+		alert("Invalid calculator save file.");
+		return false;
+	}
+
+	if (!_importSave(data.gameVersion + "||" + data.state, false)) {
+		alert("Invalid calculator save file.");
+		return false;
+	}
+	Game._saveCalc();
+	return true;
 };
 
 Game._loadCalc = function () {

@@ -220,11 +220,11 @@ table {
 	border-spacing: 0;
 }
 
-#importSaveFile {
+#importSaveFile, #calcImport {
 	position: relative;
 }
 
-#saveFileInput {
+#saveFileInput, #calcFileInput {
 	cursor: pointer;
 	opacity: 0;
 	position: absolute;
