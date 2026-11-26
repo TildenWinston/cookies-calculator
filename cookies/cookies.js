@@ -206,6 +206,12 @@ var Game = {
 	mainJS: "10",
 	beta: window.location.href.indexOf("/beta") > -1,
 	steam: false,
+	mobileMode: false,
+	powerClicks: 0,
+	powerClicksTotal: 0,
+	mobileUpgradeStates: {281: 0, 875: 0},
+	mobileBuffs: [],
+	mobileBuffTimestamp: 0,
 
 	firstRun: true,
 
@@ -1132,6 +1138,52 @@ Game.Get = function (key) {
 	return Game.predictiveMode && key in Game.temp ? Game.temp[key] : Game[key];
 };
 
+Game.setMobileMode = function (mobileMode, recalculate) {
+	Game.mobileMode = Boolean(mobileMode);
+	Game.syncMobileControls();
+	if (recalculate !== false) {
+		Game.scheduleUpdate();
+	}
+};
+
+Game.syncMobileControls = function () {
+	var toggle = byId("mobileModeCheck");
+	if (toggle) {
+		toggle.checked = Game.mobileMode;
+	}
+	var mobileUpgradeControl = byId("mobileUpgrade875Check");
+	var mobileUpgradeLabel = byId("mobileUpgrade875Label");
+	if (mobileUpgradeControl) {
+		mobileUpgradeControl.checked = Game.HasMobileUpgrade(875);
+	}
+	if (mobileUpgradeLabel) {
+		mobileUpgradeLabel.classList.toggle("hidden", !Game.mobileMode);
+	}
+	var powerClickNotice = byId("mobilePowerClickNotice");
+	var powerClickText = byId("mobilePowerClickText");
+	if (powerClickNotice && powerClickText) {
+		var active = Game.mobileBuffs.filter(function (buff) {
+			return buff.type === "powerClick" && buff.t > 0;
+		});
+		powerClickNotice.classList.toggle("hidden", !Game.mobileMode || !active.length);
+		powerClickText.textContent = active.map(function (buff) {
+			return "Power-click buff: ×" + buff.p +
+				" (" + buff.t + "s remaining in saved snapshot; does not expire here)";
+		}).join("; ");
+	}
+};
+
+Game.HasMobileUpgrade = function (id) {
+	return Boolean((Game.mobileUpgradeStates[id] || 0) & 1);
+};
+
+Game.setMobileUpgrade = function (id, bought) {
+	var state = Game.mobileUpgradeStates[id] || 0;
+	Game.mobileUpgradeStates[id] = (state & 2) | (bought ? 1 : 0);
+	Game.syncMobileControls();
+	Game.scheduleUpdate();
+};
+
 //shortcut function to set either current or temporary property of Game
 Game.Set = function (key, value) {
 	var obj = Game.predictiveMode && key in Game.temp ? Game.temp : Game;
@@ -1252,6 +1304,9 @@ Game.CalculateCookiesPs = function (earnedAchs, method) {
 	}
 
 	var cpsObj = Game[method]();
+	if (Game.mobileMode) {
+		return cpsObj;
+	}
 	if (Game.predictiveMode && cpsObj.rawCookiesPs < Game.rawCookiesPs) {
 		return cpsObj;
 	}
@@ -1443,6 +1498,17 @@ Game.CalculateGains = function (heavenlyMult) {
 	return cpsObj;
 };
 
+Game.CalculateDesktopGains = Game.CalculateGains;
+Game.CalculateGains = function (heavenlyMult) {
+	if (Game.mobileMode) {
+		if (typeof Game.CalculateMobileGains !== "function") {
+			throw new Error("The mobile calculation engine is unavailable.");
+		}
+		return Game.CalculateMobileGains(heavenlyMult);
+	}
+	return Game.CalculateDesktopGains(heavenlyMult);
+};
+
 //bit of a pain to do this, but optimizations help when there's so many .chains to check
 Game.CalculateBuildingGains = function () {
 	var cpsObj = {
@@ -1474,6 +1540,17 @@ Game.CalculateBuildingGains = function () {
 	cpsObj.cookiesPsPlusClicks = cpsObj.cookiesPs + cpsObj.cookiesPerClick * Game.clicksPs;
 
 	return cpsObj;
+};
+
+Game.CalculateDesktopBuildingGains = Game.CalculateBuildingGains;
+Game.CalculateBuildingGains = function () {
+	if (Game.mobileMode) {
+		if (typeof Game.CalculateMobileGains !== "function") {
+			throw new Error("The mobile calculation engine is unavailable.");
+		}
+		return Game.CalculateMobileGains();
+	}
+	return Game.CalculateDesktopBuildingGains();
 };
 
 Game.setObjectGodMultiplier = function () {
@@ -1802,7 +1879,7 @@ Game.update = function () {
 		req = achieve.require ? achieve.require() : false;
 
 		if (!achieve.won && achieve.require && !achieve.groups.cpsAch) {
-			if (req) {
+			if (req && !Game.mobileMode) {
 				achieve.won = true;
 			} else {
 				Game.LockedAchievements.push(achieve);
@@ -1870,12 +1947,14 @@ Game.update = function () {
 		upgrade = Game.UpgradesById[i];
 		upgrade.setPrice();
 
-		if (!upgrade.unlocked && upgrade.require) {
+		if (!Game.mobileMode && !upgrade.unlocked && upgrade.require) {
 			upgrade.unlocked = Boolean(upgrade.require());
 		}
 
 		if (checkUpgrades && !upgrade.hidden && !upgrade.bought && !upgrade.blacklistCheckbox.checked && upgrade.groups.countedUpgrade &&
-		(upgrade.pool !== "tech" || checkResearch) && (upgrade.unlocked || !upgrade.requiredUpgrade || Game.HasUpgrade(upgrade.requiredUpgrade))) {
+		(upgrade.pool !== "tech" || checkResearch) &&
+		(Game.mobileMode ? Game.isMobileUpgrade(upgrade) && upgrade.unlocked :
+			(upgrade.unlocked || !upgrade.requiredUpgrade || Game.HasUpgrade(upgrade.requiredUpgrade)))) {
 			Game.UpgradesToCheck.push(upgrade);
 		}
 
@@ -1903,7 +1982,9 @@ Game.update = function () {
 	Game.updateMaxWrinklers();
 
 	var suckRate = 1 / 20;
-	suckRate *= Game.eff("wrinklerEat");
+	if (!Game.mobileMode) {
+		suckRate *= Game.eff("wrinklerEat");
+	}
 	suckRate *= 1 + Game.auraMult("Dragon Guts") * 0.2;
 	var numWrinklers = Math.min(byId("numWrinklersIn").parsedValue, Game.maxWrinklers);
 	Game.cpsSucked = Math.min(1, numWrinklers * suckRate);
@@ -2253,7 +2334,7 @@ Game.calculateChanges = function (price, earnedAchs, setCpsNegative, method) {
 	}
 	Game.predictiveMode = true;
 
-	for (var i = 0; i < Game.LockedAchievements.length; i++) {
+	for (var i = 0; !Game.mobileMode && i < Game.LockedAchievements.length; i++) {
 		var achieve = Game.LockedAchievements[i];
 		var arg = achieve.groups.bankAch ? price : undefined; //bit hacky but what can you do
 		if (!achieve.tempWon && achieve.require && achieve.require(arg)) {
@@ -3149,6 +3230,63 @@ function parseBoolean(n) {
 }
 
 var clearSpaceRgx = /\s/g;
+var calcStatePrefix = "CCalc:";
+
+function getMobileCalcState(preferences) {
+	if (typeof preferences !== "string" || preferences.indexOf(calcStatePrefix) !== 0) {
+		return null;
+	}
+	try {
+		var state = JSON.parse(decodeURIComponent(preferences.slice(calcStatePrefix.length)));
+		if (!state || state.version !== 1 || typeof state.mobileMode !== "boolean" ||
+			typeof state.mobileUpgradeStates !== "object" || !state.mobileUpgradeStates ||
+			!Array.isArray(state.mobileBuffs) ||
+			typeof state.powerClicks !== "number" || !isFinite(state.powerClicks) || state.powerClicks < 0 ||
+			typeof state.powerClicksTotal !== "number" || !isFinite(state.powerClicksTotal) || state.powerClicksTotal < 0 ||
+			typeof state.timestamp !== "number" || !isFinite(state.timestamp) || state.timestamp < 0) {
+			return false;
+		}
+		var mobileUpgradeStates = {281: 0, 875: 0};
+		Object.keys(state.mobileUpgradeStates).forEach(function (id) {
+			var upgradeState = state.mobileUpgradeStates[id];
+			if (!/^\d+$/.test(id)) { throw new Error("Invalid mobile upgrade ID."); }
+			if (typeof upgradeState !== "number" || !isFinite(upgradeState) ||
+				Math.floor(upgradeState) !== upgradeState || upgradeState < 0 || upgradeState > 3) {
+				throw new Error("Invalid mobile upgrade state.");
+			}
+			mobileUpgradeStates[id] = upgradeState;
+		});
+		var mobileBuffs = state.mobileBuffs.map(function (buff) {
+			if (!buff || typeof buff.type !== "string" || !buff.type ||
+				typeof buff.t !== "number" || !isFinite(buff.t) || buff.t < 0 ||
+				typeof buff.tm !== "number" || !isFinite(buff.tm) || buff.tm < 0 ||
+				typeof buff.p !== "number" || !isFinite(buff.p) || buff.p < 0) {
+				throw new Error("Invalid mobile buff state.");
+			}
+			return {type: buff.type, t: buff.t, tm: buff.tm, p: buff.p};
+		});
+		return {
+			powerClicks: state.powerClicks,
+			powerClicksTotal: state.powerClicksTotal,
+			mobileUpgradeStates: mobileUpgradeStates,
+			mobileBuffs: mobileBuffs,
+			mobileMode: state.mobileMode,
+			timestamp: state.timestamp
+		};
+	} catch (error) {
+		return false;
+	}
+}
+
+function setImportedMobileState(mobileMode, mobileState) {
+	Game.setMobileMode(mobileMode, false);
+	Game.powerClicks = mobileState ? mobileState.powerClicks : 0;
+	Game.powerClicksTotal = mobileState ? mobileState.powerClicksTotal : 0;
+	Game.mobileUpgradeStates = mobileState ? mobileState.mobileUpgradeStates : {281: 0, 875: 0};
+	Game.mobileBuffs = mobileState ? mobileState.mobileBuffs : [];
+	Game.mobileBuffTimestamp = mobileState ? mobileState.timestamp : 0;
+	Game.syncMobileControls();
+}
 
 function convertMobileSave(data) {
 	function number(value, fallback) {
@@ -3219,6 +3357,7 @@ function convertMobileSave(data) {
 	var upgrades = Game.UpgradesById.map(function (upgrade) {
 		var state = number(data.upgrades[upgrade.id], 0);
 		if (state > 3 || Math.floor(state) !== state) { throw new Error("Invalid upgrade in mobile save."); }
+		if (upgrade.id === 281) { state = 0; } // Mobile Power clicks is not desktop Twin Gates.
 		// Mobile stores the unlocked bit before the bought bit: 2 = available, 3 = bought.
 		return String((state >> 1) & 1) + String(state & 1);
 	}).join("");
@@ -3230,19 +3369,76 @@ function convertMobileSave(data) {
 	if (typeof data.buffs !== "undefined" && !Array.isArray(data.buffs)) {
 		throw new Error("Invalid buffs in mobile save.");
 	}
-	var buffs = (data.buffs || []).map(function (buff) {
+	var buffAge = 0;
+	if (typeof data.time !== "undefined") {
+		var saveTime = number(data.time);
+		var now = Date.now();
+		if (saveTime <= now) {
+			buffAge = (now - saveTime) / 1000;
+		}
+	}
+	var mobileBuffs = (data.buffs || []).map(function (buff) {
 		record(buff);
-		// Only these mobile buffs share the desktop (duration, power) arguments.
-		if (["frenzy", "blood frenzy", "clot", "dragon harvest", "everything must go", "click frenzy", "dragonflight"].indexOf(buff.type) === -1) {
-			return "";
+		if (typeof buff.type !== "string" || !buff.type) {
+			throw new Error("Invalid buff type in mobile save.");
 		}
 		var time = number(buff.t);
-		var power = number(buff.p);
-		return time > 0 ? Game.BuffTypesByName[buff.type].id + "," + time * Game.fps + ",," + power + ";" : "";
+		var duration = number(buff.tm, time);
+		var power = number(buff.p, 0);
+		return {type: buff.type, t: Math.max(0, time - buffAge), tm: duration, p: power};
+	});
+
+	var mobileUpgradeStates = {281: 0, 875: 0};
+	Object.keys(data.upgrades).forEach(function (id) {
+		if (!/^\d+$/.test(id)) { throw new Error("Invalid mobile upgrade ID."); }
+		if (id !== "281" && Game.UpgradesById[Number(id)]) { return; }
+		var state = number(data.upgrades[id]);
+		if (state > 3 || Math.floor(state) !== state) { throw new Error("Invalid mobile-only upgrade state."); }
+		mobileUpgradeStates[id] = state;
+	});
+
+	var buffs = mobileBuffs.map(function (buff) {
+		if (buff.t <= 0) { return ""; }
+		var aliases = {
+			frenzy: "frenzy",
+			elderFrenzy: "blood frenzy",
+			clot: "clot",
+			dragonHarvest: "dragon harvest",
+			sales: "everything must go",
+			cursedFinger: "cursed finger",
+			clickFrenzy: "click frenzy",
+			dragonflight: "dragonflight"
+		};
+		var typeName = aliases[buff.type];
+		var buildingMatch = /^(buildingBuff|buildingDebuff)(\d+)$/.exec(buff.type);
+		if (buildingMatch) {
+			var building = Game.ObjectsById[Number(buildingMatch[2])];
+			if (!building) { return ""; }
+			var savedBuilding = data.buildings[building.name];
+			var amount = typeof savedBuilding === "undefined" ? 0 : number(record(savedBuilding).amount);
+			var buildingType = Game.BuffTypesByName[buildingMatch[1] === "buildingBuff" ? "building buff" : "building debuff"];
+			return buildingType.id + "," + buff.t * Game.fps + ",," + (amount / 10 + 1) + "," + building.id + "," + amount + ";";
+		}
+		if (!typeName) { return ""; }
+		var type = Game.BuffTypesByName[typeName];
+		return type ? type.id + "," + buff.t * Game.fps + ",," + buff.p + ";" : "";
 	}).join("");
 
-	return Game.version + "||" + number(data.runStart) + ";;;;" + data.seed + "||" +
-		fields.join(";") + "|" + buildings + "|" + upgrades + "|" + achievements + "|" + buffs;
+	var powerClicks = number(data.powerClicks, 0);
+	var powerClicksTotal = number(data.powerClicksTotal, 0);
+
+	return {
+		save: Game.version + "||" + number(data.runStart) + ";;;;" + data.seed + "||" +
+			fields.join(";") + "|" + buildings + "|" + upgrades + "|" + achievements + "|" + buffs,
+		mobileState: {
+			powerClicks: powerClicks,
+			powerClicksTotal: powerClicksTotal,
+			mobileUpgradeStates: mobileUpgradeStates,
+			mobileBuffs: mobileBuffs,
+			timestamp: Date.now(),
+			sourceVersion: data.lastVersion
+		}
+	};
 }
 
 Game.importSave = function (saveCode) {
@@ -3256,26 +3452,57 @@ Game.importSave = function (saveCode) {
 	save = decodeSave(save);
 	if (!save) { return false; }
 
+	var mobileMode = false;
+	var mobileState = null;
 	if (save.trim().charAt(0) === "{") {
 		try {
-			save = convertMobileSave(JSON.parse(save));
+			var converted = convertMobileSave(JSON.parse(save));
+			save = converted.save;
+			mobileState = converted.mobileState;
+			mobileMode = true;
 		} catch (error) {
 			alert("Invalid mobile save: " + error.message);
 			return false;
 		}
+	} else {
+		var saveParts = splitSave(save);
+		var importedMobileState = getMobileCalcState(saveParts[3]);
+		if (importedMobileState === false) {
+			alert("Invalid calculator save state.");
+			return false;
+		}
+		if (importedMobileState) {
+			mobileState = importedMobileState;
+			mobileMode = importedMobileState.mobileMode;
+		}
 	}
 
-	var success = _importSave(save);
+	var success = _importSave(save, false, mobileMode, mobileState);
 	if (success) {
 		Game.storedImport = toStore;
 		$("#reimportSave").removeClass("hidden");
+		if (mobileMode && mobileState) {
+			var knownBuffs = ["frenzy", "elderFrenzy", "clot", "dragonHarvest", "sales",
+				"cursedFinger", "clickFrenzy", "dragonflight", "powerClick", "cookieStorm"];
+			var unknownBuffs = mobileState.mobileBuffs.filter(function (buff) {
+				if (buff.t <= 0 || knownBuffs.indexOf(buff.type) !== -1) { return false; }
+				var buildingBuff = /^(buildingBuff|buildingDebuff)(\d+)$/.exec(buff.type);
+				return !buildingBuff || !Game.ObjectsById[Number(buildingBuff[2])];
+			}).map(function (buff) { return buff.type; });
+			if (unknownBuffs.length) {
+				alert("Unrecognized active mobile buffs are preserved but not calculated: " + unknownBuffs.join(", "));
+			}
+			if (mobileState.sourceVersion > 8) {
+				alert("This mobile save is from a newer version; mobile v8 calculations may not reflect its mechanics.");
+			}
+		}
 	}
 	return success;
 };
 
 var importCookies = 0;
 
-function _importSave(save, noAlerts) {
+function _importSave(save, noAlerts, mobileMode, mobileState) {
 	// console.log(save);
 
 	// save = save.split("|");
@@ -3494,6 +3721,7 @@ function _importSave(save, noAlerts) {
 	Game.setBuffObjectInputs();
 	Game.clearAuraSelection();
 	Game.clearPantheonSelection();
+	setImportedMobileState(mobileMode, mobileState);
 	Game.update();
 	return true;
 }
@@ -3505,11 +3733,22 @@ Game._serializeCalc = function () {
 
 	//not saving version intentionally
 
+	if (!Game.mobileBuffTimestamp) {
+		Game.mobileBuffTimestamp = Date.now();
+	}
+	var mobileState = {
+		version: 1,
+		mobileMode: Game.mobileMode,
+		powerClicks: Game.powerClicks,
+		powerClicksTotal: Game.powerClicksTotal,
+		mobileUpgradeStates: Game.mobileUpgradeStates,
+		mobileBuffs: Game.mobileBuffs,
+		timestamp: Game.mobileBuffTimestamp
+	};
 	var save = ( //save stats
 		(Game.startDate || "NaN") + ";;;" +
 		Game.bakeryName + ";" +
-		Game.seed +
-		"||"); //skip preferences
+		Game.seed + "|" + calcStatePrefix + encodeURIComponent(JSON.stringify(mobileState)) + "|");
 
 	var fields = []; //cookies and lots of other stuff
 
@@ -3603,9 +3842,14 @@ Game._importCalcFile = function (text) {
 	}
 
 	var parts = data.state.split("|");
-	if (parts.length !== 7 || parts[0].split(";").length < 5 || parts[1] !== "" ||
+	if (parts.length !== 7 || parts[0].split(";").length < 5 ||
 		parts[2].split(";").length < 49 || !parts[3] ||
 		!/^[01]+$/.test(parts[4]) || !/^[01]+$/.test(parts[5])) {
+		alert("Invalid calculator save file.");
+		return false;
+	}
+	var mobileState = parts[1] === "" ? null : getMobileCalcState(parts[1]);
+	if (mobileState === false || (parts[1] !== "" && !mobileState)) {
 		alert("Invalid calculator save file.");
 		return false;
 	}
@@ -3620,7 +3864,8 @@ Game._importCalcFile = function (text) {
 		return false;
 	}
 
-	if (!_importSave(data.gameVersion + "||" + data.state, false)) {
+	if (!_importSave(data.gameVersion + "||" + data.state, false,
+		mobileState ? mobileState.mobileMode : false, mobileState)) {
 		alert("Invalid calculator save file.");
 		return false;
 	}
@@ -3639,7 +3884,13 @@ Game._loadCalc = function () {
 		return false;
 	}
 
-	return _importSave(Game.version + "||" + save, true);
+	var parts = save.split("|");
+	var mobileState = parts[1] === "" ? null : getMobileCalcState(parts[1]);
+	if (mobileState === false || (parts[1] !== "" && !mobileState)) {
+		return false;
+	}
+	return _importSave(Game.version + "||" + save, true,
+		mobileState ? mobileState.mobileMode : false, mobileState);
 };
 
 

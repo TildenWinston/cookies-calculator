@@ -41,11 +41,44 @@ document.getElementById("calculator").onload = function () {
 	}
 	function encode(data) { return win.utf8_to_b64(JSON.stringify(data)); }
 	function input(id) { return win.document.getElementById(id).parsedValue; }
+	function near(actual, expected, message) {
+		assert(Number.isFinite(actual) && Math.abs(actual - expected) < 1e-9 * Math.max(1, Math.abs(expected)),
+			message + ": expected " + expected + ", got " + actual);
+	}
+	function setMode(enabled) {
+		var control = win.document.getElementById("mobileModeCheck");
+		assert(control, "Missing desktop/mobile toggle");
+		control.checked = enabled;
+		control.dispatchEvent(new win.Event("change", {bubbles: true}));
+		assert(game.mobileMode === enabled, "Toggle did not change production mode");
+		game.update();
+	}
+	function productionSave(upgrades) {
+		var data = mobile();
+		data.cookies = data.cookiesEarned = data.cookiesReset = 0;
+		data.pledges = data.santaLevel = data.seasonUses = data.dragonLevel = 0;
+		data.dragonAura = data.dragonAura2 = 0;
+		data.season = "";
+		data.permanentUpgrades = [-1, -1, -1, -1, -1];
+		data.buildings = {Cursor: {amount: 2}, Grandma: {amount: 3}};
+		data.upgrades = {};
+		data.achievs = {};
+		data.wrinklers = [];
+		data.buffs = [];
+		(upgrades || []).forEach(function (name) { data.upgrades[game.GetUpgrade(name).id] = 3; });
+		return data;
+	}
+
+	test("Desktop mode is the default before importing", function () {
+		assert(game.mobileMode === false, "Fresh calculator should default to desktop");
+		assert(!win.document.getElementById("mobileModeCheck").checked, "Default toggle state");
+	});
 
 	test("Mobile fields, named buildings, flags, wrinklers, and buffs", function () {
 		var data = mobile();
 		data.upgrades[game.GetUpgrade("Permanent upgrade slot I").id] = 3;
 		assert(game.importSave(encode(data)), "Import failed");
+		assert(game.mobileMode === true && win.document.getElementById("mobileModeCheck").checked, "Mobile format not detected");
 		assert(alerts.length === 0, "Unexpected alert: " + alerts.join(", "));
 		assert(game.Objects.Cursor.amount === 34 && game.Objects.Grandma.amount === 12, "Building name mapping");
 		assert(game.Objects.Farm.amount === 0, "Missing building should reset");
@@ -100,17 +133,29 @@ document.getElementById("calculator").onload = function () {
 			mutate(data);
 			var before = game._serializeCalc();
 			var stored = game.storedImport;
+			var mode = game.mobileMode;
 			assert(!game.importSave(encode(data)), "Invalid data accepted");
 			assert(game._serializeCalc() === before && game.storedImport === stored, "Failed import changed state");
+			assert(game.mobileMode === mode, "Failed import changed mode");
 		});
 		assert(alerts.length === 7, "Missing error alerts");
 		assert(!game.importSave(win.utf8_to_b64("{broken")), "Broken JSON accepted");
+		setMode(false);
+		var invalid = mobile();
+		delete invalid.buildings;
+		var desktopState = game._serializeCalc();
+		assert(!game.importSave(encode(invalid)), "Invalid mobile data accepted from desktop mode");
+		assert(game.mobileMode === false && !win.document.getElementById("mobileModeCheck").checked, "Rejected import switched to mobile");
+		assert(game._serializeCalc() === desktopState, "Rejected import changed desktop state");
 	});
 
 	test("Desktop game exports and calculator saves still round-trip", function () {
 		assert(game.importSave(encode(mobile())), "Setup failed");
+		setMode(false);
 		var state = game._serializeCalc();
+		setMode(true);
 		assert(game.importSave(win.encodeSave(game.version + "||" + state)), "Desktop import failed");
+		assert(game.mobileMode === false && !win.document.getElementById("mobileModeCheck").checked, "Desktop format not detected");
 		assert(game._serializeCalc() === state, "Desktop state changed");
 		var file = JSON.stringify({format: "cookies-calculator", version: 1, gameVersion: game.version, state: state});
 		var previous = win.localStorage.getItem("CCalc.CalcSave");
@@ -121,6 +166,145 @@ document.getElementById("calculator").onload = function () {
 			if (previous === null) { win.localStorage.removeItem("CCalc.CalcSave"); }
 			else { win.localStorage.setItem("CCalc.CalcSave", previous); }
 		}
+	});
+
+	test("Mode toggle recalculates without discarding imported state; re-import detects mobile again", function () {
+		var data = productionSave(["Thousand fingers", "Reinforced index finger"]);
+		assert(game.importSave(encode(data)), "Setup failed");
+		var stored = game.storedImport;
+		near(game.cookiesPs, 4.6, "Imported mobile CpS");
+		setMode(false);
+		near(game.cookiesPs, 4, "Desktop toggle CpS");
+		near(game.cookiesPerClick, 2.3, "Desktop toggle click power");
+		assert(game.Objects.Cursor.amount === 2 && game.Objects.Grandma.amount === 3, "Toggle changed buildings");
+		assert(game.HasUpgrade("Thousand fingers") && game.HasUpgrade("Reinforced index finger"), "Toggle changed upgrades");
+		assert(game.storedImport === stored && game.cookiesBaked === 0, "Toggle changed save state");
+		setMode(true);
+		near(game.cookiesPs, 4.6, "Mobile toggle CpS");
+		near(game.cookiesPerClick, 2.3, "Mobile toggle click power");
+		setMode(false);
+		assert(game.importSave(stored) && game.mobileMode === true, "Re-import did not restore detected mode");
+		near(game.cookiesPs, 4.6, "Re-imported mobile CpS");
+	});
+
+	test("Calculator files preserve mobile mode; legacy calculator files remain desktop", function () {
+		assert(game.importSave(encode(productionSave(["Thousand fingers", "Reinforced index finger"]))), "Setup failed");
+		var state = game._serializeCalc();
+		var previous = win.localStorage.getItem("CCalc.CalcSave");
+		try {
+			setMode(false);
+			assert(game._importCalcFile(JSON.stringify({format: "cookies-calculator", version: 1,
+				gameVersion: game.version, state: state})), "Mobile calculator file import failed");
+			assert(game.mobileMode === true && win.document.getElementById("mobileModeCheck").checked, "Saved mode lost");
+			assert(game._serializeCalc() === state, "Mobile calculator state changed");
+			near(game.cookiesPs, 4.6, "Restored mobile production");
+			var legacy = state.split("|");
+			legacy[1] = "";
+			assert(game._importCalcFile(JSON.stringify({format: "cookies-calculator", version: 1,
+				gameVersion: game.version, state: legacy.join("|")})), "Legacy calculator file import failed");
+			assert(game.mobileMode === false && !win.document.getElementById("mobileModeCheck").checked, "Legacy file must default to desktop");
+			near(game.cookiesPs, 4, "Legacy desktop production");
+		} finally {
+			if (previous === null) { win.localStorage.removeItem("CCalc.CalcSave"); }
+			else { win.localStorage.setItem("CCalc.CalcSave", previous); }
+		}
+	});
+
+	test("Mobile cursor finger bonus is doubled with base production, unlike desktop", function () {
+		var doublings = ["Reinforced index finger", "Carpal tunnel prevention cream", "Ambidextrous"];
+		[
+			{upgrades: [], bonus: 0},
+			{upgrades: ["Thousand fingers"], bonus: 0.3},
+			{upgrades: ["Thousand fingers", "Million fingers"], bonus: 1.5}
+		].forEach(function (row) {
+			for (var count = 0; count <= 3; count++) {
+				var data = productionSave(row.upgrades.concat(doublings.slice(0, count)));
+				assert(game.importSave(encode(data)), "Finger setup failed");
+				var multiplier = Math.pow(2, count);
+				var mobileCps = 2 * (0.1 + row.bonus) * multiplier + 3;
+				var mobileClick = multiplier + row.bonus;
+				var gains = game.CalculateMobileGains();
+				near(gains.cookiesPs, mobileCps, "Mobile finger CpS with " + count + " doublings");
+				near(gains.cookiesPerClick, mobileClick, "Mobile finger clicks with " + count + " doublings");
+				near(game.cookiesPs, mobileCps, "Active mobile production");
+				near(game.cookiesPerClick, mobileClick, "Active mobile click power");
+				setMode(false);
+				near(game.cookiesPs, 2 * (0.1 * multiplier + row.bonus) + 3, "Desktop finger CpS");
+				near(game.cookiesPerClick, multiplier + row.bonus, "Desktop finger click power");
+			}
+		});
+	});
+
+	test("Santa's legacy uses the mobile level without desktop's extra level", function () {
+		[0, 14].forEach(function (level) {
+			var data = productionSave(["Santa's legacy"]);
+			data.santaLevel = level;
+			assert(game.importSave(encode(data)), "Santa setup failed");
+			near(game.CalculateMobileGains().cookiesPs, 3.2 * (1 + 0.03 * level), "Mobile Santa CpS");
+			near(game.cookiesPs, 3.2 * (1 + 0.03 * level), "Active mobile Santa CpS");
+			setMode(false);
+			near(game.cookiesPs, 3.2 * (1 + 0.03 * (level + 1)), "Desktop Santa CpS");
+		});
+	});
+
+	test("Mobile milk uses imported achievements without desktop auto-awards", function () {
+		var data = productionSave(["Kitten helpers"]);
+		data.buildings.You = {amount: 43};
+		for (var id = 0; id < 26; id++) { data.achievs[id] = 1; }
+		assert(game.importSave(encode(data)), "Milk setup failed");
+		assert(game.AchievementsOwned === 26, "Imported mobile achievement count changed");
+		var expected = (3.2 + 43 * 510000000000000) * (1 + 26 / 25 * 0.1);
+		near(game.cookiesPs, expected, "Imported mobile milk production");
+		game.update();
+		assert(game.AchievementsOwned === 26, "Recalculation awarded desktop achievements in mobile mode");
+		near(game.cookiesPs, expected, "Recalculated mobile milk production");
+	});
+
+	test("Mobile cookie powers differ without changing desktop upgrades", function () {
+		var chocolates = ["Dark chocolate-coated cookies", "White chocolate-coated cookies",
+			"Pure black chocolate cookies", "Pure white chocolate cookies"];
+		[{names: ["Peanut butter cookies"], mobile: 1.01, desktop: 1.02}]
+			.concat(chocolates.map(function (name) { return {names: [name], mobile: 1.04, desktop: 1.05}; }))
+			.concat([{names: ["Peanut butter cookies"].concat(chocolates),
+				mobile: 1.01 * Math.pow(1.04, 4), desktop: 1.02 * Math.pow(1.05, 4)}])
+			.forEach(function (row) {
+				assert(game.importSave(encode(productionSave(row.names))), "Cookie setup failed");
+				near(game.CalculateMobileGains().cookiesPs, 3.2 * row.mobile, "Mobile " + row.names.join(", "));
+				near(game.cookiesPs, 3.2 * row.mobile, "Active mobile cookie multiplier");
+				setMode(false);
+				near(game.cookiesPs, 3.2 * row.desktop, "Desktop cookie multiplier");
+				setMode(true);
+				near(game.cookiesPs, 3.2 * row.mobile, "Returning to mobile cookie multiplier");
+				setMode(false);
+				near(game.cookiesPs, 3.2 * row.desktop, "Returning to desktop cookie multiplier");
+			});
+	});
+
+	test("Mobile pricing uses bulk rounding and ambergris discounts", function () {
+		var data = productionSave([]);
+		data.buildings.Cursor.amount = 0;
+		assert(game.importSave(encode(data)), "Pricing setup failed");
+		assert(game.Objects.Cursor.getPriceSum(0, 4) === 75, "Mobile bulk price");
+		var upgrade = game.UpgradesById[39];
+		assert(upgrade.getPrice() === 999999999, "Mobile upgrade base price");
+		var control = win.document.getElementById("mobileUpgrade875Check");
+		control.checked = true;
+		control.dispatchEvent(new win.Event("change", {bubbles: true}));
+		game.update();
+		assert(upgrade.getPrice() === 990000000, "Ambergris upgrade discount");
+		near(game.cookiesPs, 3 * 1.06, "Ambergris production multiplier");
+	});
+
+	test("Imported power-click buff is visible and removable", function () {
+		var data = productionSave([]);
+		data.buffs = [{type: "powerClick", t: 30, tm: 30, p: 3}];
+		assert(game.importSave(encode(data)), "Buff setup failed");
+		near(game.cookiesPs, 9.6, "Power-click production");
+		assert(!win.document.getElementById("mobilePowerClickNotice").classList.contains("hidden"), "Buff notice missing");
+		win.document.getElementById("removeMobilePowerClick").click();
+		game.update();
+		near(game.cookiesPs, 3.2, "Production after removing buff");
+		assert(win.document.getElementById("mobilePowerClickNotice").classList.contains("hidden"), "Buff notice not cleared");
 	});
 
 	document.getElementById("results").textContent = results.join("\n");

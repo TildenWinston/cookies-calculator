@@ -434,9 +434,47 @@ Game.Object.prototype.resetTemp = function () {
 	this.tempAmount = this.amount;
 };
 
+Game.mobileBuildingPriceMultiplier = function (building) {
+	var mult = 1;
+	["Season savings", "Santa's dominion", "Faberge egg", "Divine discount", "Fortune #100"].forEach(function (name) {
+		if (Game.HasUpgrade(name)) { mult *= 0.99; }
+	});
+	mult *= 1 - Game.auraMult("Fierce Hoarder") * 0.02;
+	if (building.fortune && Game.HasUpgrade(building.fortune.name)) { mult *= 0.93; }
+	var sale = Game.hasBuff("Everything must go");
+	if (sale) {
+		var power = sale.arg1;
+		mult *= power <= 1 ? power : 1 - power / 100;
+	}
+	return mult;
+};
+
+Game.mobileFreeBuildings = function (building) {
+	if (building.id === 0 && Game.HasUpgrade("Starter kit")) { return 10; }
+	if (building.id === 1 && Game.HasUpgrade("Starter kitchen")) { return 5; }
+	return 0;
+};
+
+Game.mobileBuildingBasePrice = function (building) {
+	var id = building.id;
+	if (id === 0) { return 15; }
+	var price = (id + 9 + (id < 5 ? 0 : Math.pow(id - 5, 1.75) * 5)) * Math.pow(10, id);
+	var digits = Math.pow(10, Math.ceil(Math.log(Math.ceil(price)) / Math.LN10)) / 100;
+	price = Math.round(price / digits) * digits;
+	if (id >= 16) { price *= 10; }
+	if (id >= 17) { price *= 10; }
+	if (id >= 18) { price *= 10; }
+	if (id >= 19) { price *= 20; }
+	return price;
+};
+
 Game.Object.prototype.getPrice = function (amount) {
 	if (isNaN(amount)) {
 		amount = this.getAmount();
+	}
+	if (Game.mobileMode) {
+		var mobilePrice = Game.mobileBuildingBasePrice(this) * Math.pow(Game.ObjectPriceIncrease, Math.max(0, amount - Game.mobileFreeBuildings(this)));
+		return Math.ceil(mobilePrice * Game.mobileBuildingPriceMultiplier(this));
 	}
 	amount = Math.max(0, amount - (Game.ascensionMode === 1 ? 0 : this.free));
 
@@ -451,6 +489,14 @@ Game.Object.prototype.getPrice = function (amount) {
 //sum how many cookies to reach end by buying
 Game.Object.prototype.getPriceSum = function (start, end) {
 	var cumu = 0;
+	if (Game.mobileMode) {
+		var free = Game.mobileFreeBuildings(this);
+		var basePrice = Game.mobileBuildingBasePrice(this);
+		for (var j = Math.max(0, start); j < Math.max(0, end); j++) {
+			cumu += basePrice * Math.pow(Game.ObjectPriceIncrease, Math.max(0, j - free));
+		}
+		return Math.ceil(cumu * Game.mobileBuildingPriceMultiplier(this));
+	}
 	for (var i = start; i < end; i++) {
 		cumu += this.getPrice(i);
 	}
@@ -460,6 +506,14 @@ Game.Object.prototype.getPriceSum = function (start, end) {
 Game.Object.prototype.getSellSum = function (start, end) {
 	var cumu = 0;
 	var mult = Game.sellMultiplier;
+	if (Game.mobileMode) {
+		var free = Game.mobileFreeBuildings(this);
+		var basePrice = Game.mobileBuildingBasePrice(this);
+		for (var j = Math.max(0, end); j < Math.max(0, start); j++) {
+			cumu += basePrice * Math.pow(Game.ObjectPriceIncrease, Math.max(0, j - free));
+		}
+		return Math.ceil(cumu * Game.mobileBuildingPriceMultiplier(this) * mult);
+	}
 	for (var i = start; i > end; i--) {
 		cumu += Math.floor(this.getPrice(i) * mult);
 	}
@@ -930,7 +984,71 @@ Game.Upgrade.prototype.calcCps = function () {
 	return this.cpsObj;
 };
 
+var mobileBasePrices = {
+	39: 999999999, 463: 4999999999999995,
+	334: 1e21, 335: 1e24, 336: 1e27, 337: 1e30, 400: 1e33,
+	477: 1e36, 478: 1e39, 479: 1e42, 497: 1e45,
+	265: 2000, 266: 30000, 267: 400000, 268: 5000000
+};
+
+var desktopOnlyUpgradeIds = {
+	79: 1, 83: 1, 91: 1, 124: 1, 142: 1, 167: 1, 186: 1, 208: 1, 281: 1, 333: 1,
+	360: 1, 361: 1, 398: 1, 399: 1, 408: 1, 409: 1, 410: 1, 411: 1, 412: 1,
+	413: 1, 414: 1, 449: 1, 450: 1, 451: 1, 452: 1, 459: 1, 474: 1, 475: 1,
+	495: 1, 496: 1, 520: 1, 539: 1, 540: 1, 541: 1, 542: 1, 561: 1, 562: 1,
+	563: 1, 564: 1, 591: 1, 592: 1, 644: 1, 647: 1, 717: 1, 718: 1, 719: 1,
+	720: 1, 801: 1, 802: 1, 803: 1, 805: 1, 806: 1, 817: 1, 819: 1
+};
+
+Game.isMobileUpgrade = function (upgrade) {
+	return upgrade.id <= 874 && !desktopOnlyUpgradeIds[upgrade.id];
+};
+
+Game.mobileUpgradePrice = function (upgrade, arg) {
+	var price = Object.prototype.hasOwnProperty.call(mobileBasePrices, upgrade.id) ?
+		mobileBasePrices[upgrade.id] : upgrade.basePrice;
+	if (upgrade.groups.santaDrop) {
+		var santaLevel = isNaN(arg) ? Game.Get("santaLevel") : arg;
+		price = Math.pow(3, santaLevel) * 2525;
+	} else if (upgrade.groups.commonEgg || upgrade.groups.rareEgg) {
+		var eggs = isNaN(arg) ? Game.GetHowManyEggs(undefined, true) : arg;
+		price = Math.pow(upgrade.groups.commonEgg ? 2 : 3, eggs) * 999;
+	} else if (upgrade.groups.seasonSwitch) {
+		var uses = isNaN(arg) ? Game.seasonUses : arg;
+		price = Game.seasonTriggerBasePrice + Game.unbuffedCookiesPs * 60 * Math.pow(1.5, uses);
+	} else if (upgrade.id >= 638 && upgrade.id <= 642) {
+		price = Math.min(price, Game.unbuffedCookiesPs * 60 * 60 * 24);
+	} else if (upgrade.groups.synergy && upgrade.buildingTie1 && upgrade.buildingTie2) {
+		price = (Game.mobileBuildingBasePrice(upgrade.buildingTie1) * 10 +
+			Game.mobileBuildingBasePrice(upgrade.buildingTie2)) * Game.Tiers[upgrade.tier].price;
+		if (Game.HasUpgrade("Chimera")) { price *= 0.98; }
+	} else if (upgrade.priceFunc) {
+		price = upgrade.priceFunc(arg);
+	}
+	if (upgrade.pool === "prestige" || upgrade.pool === "toggle") {
+		return price;
+	}
+
+	var mult = 1;
+	[["Toy workshop", 0.95], ["Santa's dominion", 0.98], ["Faberge egg", 0.99],
+		["Divine sales", 0.99], ["Fortune #100", 0.99]].forEach(function (discount) {
+		if (Game.HasUpgrade(discount[0])) { mult *= discount[1]; }
+	});
+	if (Game.HasUpgrade("Five-finger discount")) {
+		mult *= Math.pow(0.99, Game.Objects.Cursor.getAmount() / 100);
+	}
+	if (Game.HasMobileUpgrade(875)) { mult *= 0.99; }
+	mult *= 1 - Game.auraMult("Master of the Armory") * 0.02;
+	if (upgrade.pool === "cookie" && Game.HasUpgrade("Divine bakeries")) { mult /= 5; }
+	if ([31, 32, 54, 108, 187, 320, 321, 322, 425, 442, 462, 494, 613, 766, 865].indexOf(upgrade.id) !== -1 &&
+		Game.HasUpgrade("Kitten wages")) { mult *= 0.9; }
+	return Math.ceil(price * mult);
+};
+
 Game.Upgrade.prototype.getPrice = function (arg) {
+	if (Game.mobileMode) {
+		return Game.mobileUpgradePrice(this, arg);
+	}
 	var price = this.basePrice;
 	if (this.priceFunc) {
 		price = this.priceFunc(arg);
@@ -7350,6 +7468,25 @@ Game.gainBuff = function (type, args) {
 Game.killBuff = function (name) {
 	var buff = Game.hasBuff(name);
 	if (buff) {
+		var mobileTypeByBuffType = {
+			"frenzy": "frenzy",
+			"blood frenzy": "elderFrenzy",
+			"clot": "clot",
+			"dragon harvest": "dragonHarvest",
+			"everything must go": "sales",
+			"cursed finger": "cursedFinger",
+			"click frenzy": "clickFrenzy",
+			"dragonflight": "dragonflight"
+		};
+		var mobileType = mobileTypeByBuffType[buff.type];
+		if (buff.type === "building buff" || buff.type === "building debuff") {
+			mobileType = (buff.type === "building buff" ? "buildingBuff" : "buildingDebuff") + buff.arg2;
+		}
+		if (mobileType && Array.isArray(Game.mobileBuffs)) {
+			Game.mobileBuffs = Game.mobileBuffs.filter(function (mobileBuff) {
+				return mobileBuff.type !== mobileType;
+			});
+		}
 		buff.$crate.remove();
 		delete Game.Buffs[name];
 	}
@@ -7359,6 +7496,8 @@ Game.killBuffs = function () {
 	for (var name in Game.Buffs) {
 		Game.killBuff(name);
 	}
+	Game.mobileBuffs = [];
+	Game.syncMobileControls();
 };
 
 Game.clearBuffSelection = function () {
@@ -7874,6 +8013,20 @@ $("select.recalc").change(function () {
 
 $("#importSave").on("click", function () {
 	Game.importSave();
+});
+
+$("#mobileModeCheck").on("change", function () {
+	Game.setMobileMode(this.checked);
+});
+
+$("#mobileUpgrade875Check").on("change", function () {
+	Game.setMobileUpgrade(875, this.checked);
+});
+
+$("#removeMobilePowerClick").on("click", function () {
+	Game.mobileBuffs = Game.mobileBuffs.filter(function (buff) { return buff.type !== "powerClick"; });
+	Game.syncMobileControls();
+	Game.scheduleUpdate();
 });
 
 $("#reimportSave").on("click", function () {
