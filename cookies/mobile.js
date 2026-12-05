@@ -18,6 +18,45 @@
 	var kittens = [[31, 0.1], [32, 0.125], [54, 0.15], [108, 0.175], [187, 0.2], [320, 0.2], [321, 0.2], [322, 0.2], [425, 0.2], [442, 0.175], [462, 0.15], [494, 0.125], [613, 0.115], [766, 0.11], [865, 0.105], [291, 0.1], [641, 0.05]];
 	var baseCps = [0.1, 1, 8, 47, 260, 1400, 7800, 44000, 260000, 1600000, 10000000, 65000000, 430000000, 2900000000, 21000000000, 150000000000, 1100000000000, 8300000000000, 64000000000000, 510000000000000];
 
+	// IDs defined in mobile v8; ID 638 exists in saves but is unimplemented.
+	var achievementRanges = [
+		[0, 28], [30, 69], [72, 77], [79, 91], [100, 131], [133, 158],
+		[161, 169], [171, 265], [273, 306], [325, 335], [337, 366],
+		[368, 377], [383, 395], [397, 426], [428, 431], [433, 446],
+		[448, 456], [465, 490], [492, 524], [526, 536], [539, 554],
+		[556, 579], [581, 587], [590, 596], [598, 616], [618, 636], [638, 642]
+	];
+	var achievementNames = {
+		234: "Cookiehertz: a really, really tasty hertz",
+		340: "Defense of the ancients"
+	};
+	var achievementDescriptions = {
+		76: "Dislodge the cookie, then dunk it into the milk.<br>Unlocks the <b>Dislodge cookie</b> setting.",
+		127: "Own <b>2,000</b> buildings.",
+		130: "Own <b>every Valentine-themed cookie</b>.",
+		204: "Tap this achievement's slot.",
+		243: "Peruse the news.",
+		247: "Own <b>300</b> upgrades and <b>3,000</b> buildings.",
+		430: "Own <b>400</b> upgrades and <b>4,000</b> buildings."
+	};
+	Game.isMobileAchievementDefined = function (achievement) {
+		return achievementRanges.some(function (range) {
+			return achievement.id >= range[0] && achievement.id <= range[1];
+		});
+	};
+	Game.isAchievementAvailable = function (achievement) {
+		return !Game.mobileMode || (Game.isMobileAchievementDefined(achievement) && achievement.id !== 638);
+	};
+	Game.getAchievementName = function (achievement) {
+		return Game.mobileMode && achievementNames[achievement.id] || achievement.dname;
+	};
+	Game.getMobileAchievementDescription = function (achievement) {
+		return Game.mobileMode ? achievementDescriptions[achievement.id] : undefined;
+	};
+	Game.getAchievementsTotal = function () {
+		return Game.mobileMode ? 567 : Game.AchievementsTotal;
+	};
+
 	function idSet(s) {
 		var result = {};
 		s.split(",").forEach(function (id) { result[id] = true; });
@@ -35,6 +74,102 @@
 	function amount(id) {
 		return Game.ObjectsById[id] ? Game.ObjectsById[id].getAmount() : 0;
 	}
+
+	var buildingTotals = {72: 100, 73: 500, 83: 1000, 127: 2000, 526: 5000, 527: 7500, 581: 10000};
+	var upgradeTotals = {74: 20, 75: 50, 90: 100, 128: 200, 528: 300, 529: 400, 582: 500, 583: 600};
+	var minimumBuildings = {91: 100, 131: 150, 129: 200, 242: 250, 273: 300, 392: 350,
+		393: 400, 394: 450, 395: 500, 466: 550, 530: 600, 575: 650, 599: 700};
+	var eggNames = ["Chicken egg", "Duck egg", "Turkey egg", "Quail egg", "Robin egg", "Ostrich egg",
+		"Cassowary egg", "Salmon roe", "Frogspawn", "Shark egg", "Turtle egg", "Ant larva",
+		"Golden goose egg", "Faberge egg", "Wrinklerspawn", "Cookie egg", "Omelette",
+		"Chocolate egg", "Century egg", '"egg"'];
+	var halloweenNames = ["Skull cookies", "Ghost cookies", "Bat cookies", "Slime cookies",
+		"Pumpkin cookies", "Eyeball cookies", "Spider cookies"];
+	var christmasNames = ["Christmas tree biscuits", "Snowflake biscuits", "Snowman biscuits", "Holly biscuits",
+		"Candy cane biscuits", "Bell biscuits", "Present biscuits"];
+	var fortuneIds = "621,622,623,624,625,626,627,628,629,630,631,632,633,634,635,636,637,698,763,861,638,639,640,641,642".split(",");
+
+	function unlockedCount(names) {
+		return names.reduce(function (count, name) {
+			var upgrade = Game.GetUpgrade(name);
+			return count + Number(!!upgrade && upgrade.getUnlocked());
+		}, 0);
+	}
+
+	// Only check conditions for which the calculator has current state; historical
+	// events such as clicks and cookies made by individual buildings remain saved state.
+	Game.awardMobilePurchaseAchievements = function (cpsObj, earnedAchs) {
+		var amounts = Game.ObjectsById.map(function (building) { return building.getAmount(); });
+		var totalBuildings = amounts.reduce(function (total, n) { return total + n; }, 0);
+		var leastBuildings = Math.min.apply(null, amounts);
+		var totalUpgrades = Game.HasMobileUpgrade(875) ? 1 : 0;
+		Game.UpgradesById.forEach(function (upgrade) {
+			if (Game.isMobileUpgrade(upgrade) && upgrade.pool !== "prestige" &&
+				upgrade.pool !== "toggle" && upgrade.getBought()) { totalUpgrades++; }
+		});
+		var grandmaCount = Object.keys(grandmas).filter(has).length;
+		var kittenCount = kittens.filter(function (kitten) { return kitten[0] !== 291 && kitten[0] !== 641 && has(kitten[0]); }).length;
+		var eggs = Game.season === "easter" ? unlockedCount(eggNames) : 0;
+		var fortuneComplete = fortuneIds.every(has);
+		var baked = byId("cookiesBaked").parsedValue;
+		var earned = 0;
+
+		Game.AchievementsById.forEach(function (achieve) {
+			if (!Game.isAchievementAvailable(achieve) || achieve.getWon()) { return; }
+			var id = achieve.id;
+			var met = false;
+			if (achieve.groups.bankAch) {
+				met = baked >= achieve.threshold;
+			} else if (achieve.groups.cpsAch) {
+				met = cpsObj.unbuffedCookiesPs >= achieve.threshold;
+			} else if (achieve.buildingTie && achieve.tier) {
+				met = achieve.buildingTie.getAmount() >= Game.Tiers[achieve.tier].achievUnlock;
+			} else if (achieve.groups.cursor) {
+				met = amounts[0] >= achieve.groups.cursor;
+			} else if (id in buildingTotals) {
+				met = totalBuildings >= buildingTotals[id];
+			} else if (id in upgradeTotals) {
+				met = totalUpgrades >= upgradeTotals[id];
+			} else if (id in minimumBuildings) {
+				met = leastBuildings >= minimumBuildings[id];
+			} else {
+				switch (id) {
+				case 64: met = leastBuildings >= 1; break;
+				case 65: met = amounts.every(function (n, i) { return n >= Math.min(128, Math.pow(2, amounts.length - i - 1)); }); break;
+				case 66: met = amounts.every(function (n, i) { return n >= (amounts.length - i) * 10; }); break;
+				case 81: met = grandmaCount >= 7; break;
+				case 431: met = grandmaCount >= 14; break;
+				case 103: met = has(133); break;
+				case 108: met = Game.season === "halloween" && unlockedCount(halloweenNames) === halloweenNames.length; break;
+				case 109: met = Game.Get("santaLevel") >= 6; break;
+				case 110: met = Game.Get("santaLevel") >= 14; break;
+				case 111: met = Game.season === "christmas" && unlockedCount(christmasNames) === christmasNames.length; break;
+				case 130: met = Game.GetUpgrade("Prism heart biscuits").getBought(); break;
+				case 133: met = baked >= 1e14; break;
+				case 166: met = eggs >= 1; break;
+				case 167: met = eggs >= 7; break;
+				case 168: met = eggs >= 14; break;
+				case 169: met = eggs >= eggNames.length; break;
+				case 247: met = totalBuildings >= 3000 && totalUpgrades >= 300; break;
+				case 248: met = amounts[0] + amounts[1] >= 777; break;
+				case 430: met = totalBuildings >= 4000 && totalUpgrades >= 400; break;
+				case 456: met = fortuneComplete; break;
+				case 465: met = kittenCount >= 10; break;
+				case 639: met = amounts[19] > 0 || baked >= 5.4e26; break;
+				}
+			}
+			if (met) {
+				achieve.setWon(true);
+				if (Game.CountsAsAchievementOwned(achieve.pool)) {
+					Game.Set("AchievementsOwned", Game.Get("AchievementsOwned") + 1);
+				}
+				if (Game.predictiveMode) { earnedAchs.push(achieve); }
+				earned++;
+			}
+		});
+		return earned;
+	};
+
 	function tierMult(building) {
 		var mult = 1, i, upgrade, tier;
 		for (i in building.tieredUpgrades) {

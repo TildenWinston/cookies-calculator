@@ -1305,6 +1305,9 @@ Game.CalculateCookiesPs = function (earnedAchs, method) {
 
 	var cpsObj = Game[method]();
 	if (Game.mobileMode) {
+		while (Game.awardMobilePurchaseAchievements(cpsObj, earnedAchs)) {
+			cpsObj = Game[method]();
+		}
 		return cpsObj;
 	}
 	if (Game.predictiveMode && cpsObj.rawCookiesPs < Game.rawCookiesPs) {
@@ -1876,7 +1879,12 @@ Game.update = function () {
 
 	for (i = 0; i < Game.AchievementsById.length; i++) {
 		achieve = Game.AchievementsById[i];
-		req = achieve.require ? achieve.require() : false;
+		if (!Game.isAchievementAvailable(achieve)) {
+			// Mobile still counts an owned unimplemented achievement in its milk.
+			if (Game.mobileMode && achieve.id === 638 && achieve.won) { Game.AchievementsOwned++; }
+			continue;
+		}
+		req = !Game.mobileMode && achieve.require ? achieve.require() : false;
 
 		if (!achieve.won && achieve.require && !achieve.groups.cpsAch) {
 			if (req && !Game.mobileMode) {
@@ -1893,13 +1901,15 @@ Game.update = function () {
 				achievementsOwnedOther++;
 			}
 
-			if (!achieve.groups.cpsAch) { //ugh
+			if (Game.mobileMode) {
+				showDisableAchs = true;
+			} else if (!achieve.groups.cpsAch) { //ugh
 				if (achieve.require) {
 					showResetAchs = showResetAchs || !req;
 				}
 				showDisableAchs = showDisableAchs || !req;
 			}
-		} else if (!showEnableAchs && !achieve.groups.cpsAch && achieve.pool !== "dungeon") {
+		} else if (!showEnableAchs && (Game.mobileMode || !achieve.groups.cpsAch) && achieve.pool !== "dungeon") {
 			showEnableAchs = true;
 		}
 		achieve.$crateNodes.toggleClass("enabled", achieve.won);
@@ -1912,7 +1922,7 @@ Game.update = function () {
 
 	Game.garden.updateHarvestBonus();
 
-	for (i = 0; i < Game.CpsAchievements.length && (!showResetAchs || !showDisableAchs); i++) {
+	for (i = 0; !Game.mobileMode && i < Game.CpsAchievements.length && (!showResetAchs || !showDisableAchs); i++) {
 		achieve = Game.CpsAchievements[i];
 		if (achieve.won) {
 			req = achieve.require();
@@ -1927,8 +1937,9 @@ Game.update = function () {
 
 	$("#buildCpsTable").toggleClass("hideCpsPlus", !Game.cookiesPs || !Game.clicksPs || !Game.hasClickPercent);
 
-	byId("numAch").innerHTML = Game.AchievementsOwned + " / " + Game.AchievementsTotal +
-		" (" + Math.floor((Game.AchievementsOwned / Game.AchievementsTotal) * 100) + "%)";
+	var achievementsTotal = Game.getAchievementsTotal();
+	byId("numAch").innerHTML = Game.AchievementsOwned + " / " + achievementsTotal +
+		" (" + Math.floor((Game.AchievementsOwned / achievementsTotal) * 100) + "%)";
 	$("#numAchOther").text(" (+" + achievementsOwnedOther + ")").toggleClass("hidden", !achievementsOwnedOther);
 
 	var milkStr = Math.round(Game.milkProgress * 100);
@@ -2043,7 +2054,7 @@ Game.update = function () {
 
 	var nextCps = "---";
 	var nextCpsPlusClicks = "---";
-	if (Game.cookiesPs > 0 && Game.kittensOwned > 0 && Game.AchievementsOwned < Game.AchievementsTotal) {
+	if (Game.cookiesPs > 0 && Game.kittensOwned > 0 && Game.AchievementsOwned < Game.getAchievementsTotal()) {
 		Game.temp.AchievementsOwned = Game.AchievementsOwned + 1;
 		var nextAchCpsObj = Game.CalculateGains();
 		nextCps = Math.abs(nextAchCpsObj.cookiesPs - Game.cookiesPs);
@@ -3006,9 +3017,12 @@ Game.filterAchievements = function () {
 
 	for (var i = 0; i < Game.AchievementsById.length; i++) {
 		var achieve = Game.AchievementsById[i];
-		var hide = (filterAchs && achieve.won) || (hideAchs && (achSearchText || achieve.pool !== "normal") && !achieve.won);
+		var hide = !Game.isAchievementAvailable(achieve) || (filterAchs && achieve.won) || (hideAchs && (achSearchText || achieve.pool !== "normal") && !achieve.won);
 		if (!hide && achSearchText) {
-			hide = achieve.searchName.indexOf(achSearchText) === -1 && achieve.searchDesc.indexOf(achSearchText) === -1;
+			var mobileDesc = Game.getMobileAchievementDescription(achieve);
+			var searchName = Game.mobileMode ? Game.prepSearchText(Game.getAchievementName(achieve)) : achieve.searchName;
+			var searchDesc = mobileDesc ? Game.prepSearchText($("<div>").html(mobileDesc).text()) : achieve.searchDesc;
+			hide = searchName.indexOf(achSearchText) === -1 && searchDesc.indexOf(achSearchText) === -1;
 		}
 		if (!hide) {
 			visibleByPool[achieve.pool] = true;
@@ -3753,7 +3767,7 @@ Game._serializeCalc = function () {
 	var fields = []; //cookies and lots of other stuff
 
 	fields[0]  = importCookies;
-	fields[1]  = Game.cookiesBaked;
+	fields[1]  = Game.mobileMode ? byId("cookiesBaked").parsedValue : Game.cookiesBaked;
 	fields[8]  = byId("cookiesReset").parsedValue;
 	fields[10] = Game.pledges;
 	fields[18] = Game.santaLevel;
