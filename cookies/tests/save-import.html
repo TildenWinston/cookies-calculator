@@ -247,16 +247,16 @@ document.getElementById("calculator").onload = function () {
 		});
 	});
 
-	test("Mobile milk uses imported achievements without desktop auto-awards", function () {
+	test("Mobile milk includes imported and automatically awarded achievements", function () {
 		var data = productionSave(["Kitten helpers"]);
 		data.buildings.You = {amount: 43};
 		for (var id = 0; id < 26; id++) { data.achievs[id] = 1; }
 		assert(game.importSave(encode(data)), "Milk setup failed");
-		assert(game.AchievementsOwned === 26, "Imported mobile achievement count changed");
-		var expected = (3.2 + 43 * 510000000000000) * (1 + 26 / 25 * 0.1);
-		near(game.cookiesPs, expected, "Imported mobile milk production");
+		assert(game.AchievementsOwned === 36, "Mobile achievement count");
+		var expected = (3.2 + 43 * 510000000000000) * (1 + 36 / 25 * 0.1);
+		near(game.cookiesPs, expected, "Mobile milk production");
 		game.update();
-		assert(game.AchievementsOwned === 26, "Recalculation awarded desktop achievements in mobile mode");
+		assert(game.AchievementsOwned === 36, "Recalculation changed the mobile achievement count");
 		near(game.cookiesPs, expected, "Recalculated mobile milk production");
 	});
 
@@ -305,6 +305,169 @@ document.getElementById("calculator").onload = function () {
 		game.update();
 		near(game.cookiesPs, 3.2, "Production after removing buff");
 		assert(win.document.getElementById("mobilePowerClickNotice").classList.contains("hidden"), "Buff notice not cleared");
+	});
+
+	test("Mobile achievement availability, counts, and mode switching", function () {
+		var data = productionSave(["Kitten helpers"]);
+		data.achievs = {0: 1, 29: 1, 104: 1};
+		assert(game.importSave(encode(data)), "Achievement setup failed");
+		assert(game.AchievementsOwned === 5, "Mobile achievement count includes desktop-only or shadow achievements");
+		assert(game.getAchievementsTotal() === 567, "Mobile achievement total");
+		assert(game.AchievementsById[29].$baseCrate.hasClass("hidden"), "Desktop-only achievement visible");
+		assert(game.AchievementsById[638].$baseCrate.hasClass("hidden"), "Unimplemented mobile achievement visible");
+		assert(!game.AchievementsById[104].$baseCrate.hasClass("hidden"), "Mobile shadow achievement missing");
+		near(game.milkProgress, 5 / 25, "Mobile milk");
+		setMode(false);
+		assert(!game.AchievementsById[29].$baseCrate.hasClass("hidden"), "Desktop achievement not restored");
+		assert(game.AchievementsById[29].won, "Desktop achievement state lost");
+		setMode(true);
+		assert(game.AchievementsById[0].won, "Mobile achievement state lost after mode switch");
+		assert(game.importSave(encode(data)), "Mobile re-import failed");
+		assert(game.AchievementsOwned === 5, "Mobile re-import did not restore the saved and earned count");
+	});
+
+	test("Mobile achievement controls use mobile definitions", function () {
+		var data = productionSave([]);
+		data.achievs = {340: 1, 29: 1};
+		assert(game.importSave(encode(data)), "Achievement controls setup failed");
+		var achievement = game.AchievementsById[340];
+		achievement.setWon(false);
+		game.update();
+		assert(!achievement.won, "Unearned mobile achievement could not be cleared");
+		var automaticCount = game.AchievementsOwned;
+		assert(game.getAchievementName(game.AchievementsById[340]) === "Defense of the ancients", "Mobile name");
+		assert(game.getMobileAchievementDescription(game.AchievementsById[127]).indexOf("2,000") !== -1, "Mobile building requirement");
+		assert(game.getMobileAchievementDescription(game.AchievementsById[247]).indexOf("3,000") !== -1, "Mobile combined requirement");
+		win.document.getElementById("achEnableAll").click();
+		game.update();
+		assert(!game.AchievementsById[638].won, "Unimplemented achievement enabled");
+		assert(game.AchievementsOwned === 567, "Enable all did not use the mobile achievement set");
+		win.document.getElementById("achDisableAll").click();
+		game.update();
+		assert(game.AchievementsOwned === automaticCount, "Disable all did not restore automatically earned achievements");
+		assert(game.AchievementsById[29].won, "Bulk controls changed a desktop-only achievement");
+		setMode(false);
+		assert(game.getAchievementName(game.AchievementsById[340]) === "But wait 'til you get older", "Desktop name not restored");
+	});
+
+	test("Owned unimplemented mobile achievement still contributes milk", function () {
+		var data = productionSave([]);
+		data.achievs = {638: 1};
+		assert(game.importSave(encode(data)), "Unimplemented achievement setup failed");
+		assert(game.AchievementsOwned === 5, "Saved unimplemented achievement not counted");
+		assert(game.AchievementsById[638].$baseCrate.hasClass("hidden"), "Unimplemented achievement should stay hidden");
+	});
+
+	test("Mobile building prediction awards achievements and their milk without changing the saved state", function () {
+		var data = productionSave(["Kitten helpers"]);
+		data.buildings = {Cursor: {amount: 49}};
+		assert(game.importSave(encode(data)), "Building prediction setup failed");
+		var cursor = game.Objects.Cursor;
+		var baselineCount = game.AchievementsOwned;
+		assert(!game.AchievementsById[36].won, "50 cursor achievement awarded early");
+		game.setPredictiveMode();
+		var prediction = game.setChanges([{gameObj: cursor, amount: 50}], [], "CalculateBuildingGains");
+		assert(prediction.earnedAchs.some(function (a) { return a.id === 36; }), "Missing predicted cursor achievement");
+		near(prediction.cookiesPs, 5 * (1 + (baselineCount + 1) / 25 * 0.1), "Predicted kitten milk");
+		assert(!game.AchievementsById[36].won && !game.AchievementsById[36].tempWon, "Prediction leaked achievement state");
+		game.predictiveMode = false;
+		game.setInput(cursor.amountIn, 50);
+		game.update();
+		assert(game.AchievementsById[36].won && game.AchievementsOwned === baselineCount + 1, "Purchase did not award achievement");
+		near(game.cookiesPs, prediction.cookiesPs, "Actual and predicted production");
+	});
+
+	test("Mobile upgrade predictions count mobile upgrades and exclude prestige", function () {
+		var data = productionSave([]);
+		for (var id = 0; id < 18; id++) { data.upgrades[id] = 3; }
+		data.upgrades[875] = 3;
+		data.upgrades[141] = 3;
+		assert(game.importSave(encode(data)), "Upgrade prediction setup failed");
+		assert(!game.AchievementsById[74].won, "Prestige upgrade counted toward mobile threshold");
+		var upgrade = game.UpgradesById[18];
+		game.setPredictiveMode();
+		var prediction = game.setChanges([{gameObj: upgrade}], [], "CalculateBuildingGains");
+		assert(prediction.earnedAchs.some(function (a) { return a.id === 74; }), "Missing 20-upgrade achievement");
+		assert(!game.AchievementsById[74].won && !game.AchievementsById[74].tempWon, "Upgrade prediction leaked");
+		game.predictiveMode = false;
+		upgrade.setBought(true);
+		game.update();
+		assert(game.AchievementsById[74].won, "Upgrade purchase did not award achievement");
+		near(game.cookiesPs, prediction.cookiesPs, "Actual and predicted upgrade production");
+	});
+
+	test("Mobile building total uses the v8 threshold", function () {
+		var data = productionSave([]);
+		data.buildings = {Cursor: {amount: 1}, Grandma: {amount: 1998}};
+		assert(game.importSave(encode(data)), "Building total setup failed");
+		assert(!game.AchievementsById[127].won, "2,000-building achievement awarded early");
+		game.setPredictiveMode();
+		var prediction = game.setChanges([{gameObj: game.Objects.Cursor, amount: 2}], [], "CalculateBuildingGains");
+		assert(prediction.earnedAchs.some(function (a) { return a.id === 127; }), "Missing mobile 2,000-building achievement");
+		game.predictiveMode = false;
+		game.setInput(game.Objects.Cursor.amountIn, 2);
+		game.update();
+		assert(game.AchievementsById[127].won, "Mobile 2,000-building achievement not awarded");
+	});
+
+	test("Mobile CpS achievements use unbuffed production", function () {
+		var data = productionSave(["Kitten helpers"]);
+		data.buildings = {Cursor: {amount: 9}};
+		data.buffs = [{type: "frenzy", t: 30, tm: 30, p: 7}];
+		assert(game.importSave(encode(data)), "Buffed CpS setup failed");
+		assert(game.cookiesPs > 1 && !game.AchievementsById[16].won, "Buff awarded a mobile CpS achievement");
+		var baselineCount = game.AchievementsOwned;
+		game.setPredictiveMode();
+		var prediction = game.setChanges([{gameObj: game.Objects.Cursor, amount: 10}], [], "CalculateBuildingGains");
+		assert(prediction.earnedAchs.some(function (a) { return a.id === 16; }), "Missing unbuffed CpS achievement");
+		near(prediction.unbuffedCookiesPs, 1 + (baselineCount + 1) / 25 * 0.1, "Predicted CpS achievement milk");
+		game.predictiveMode = false;
+		game.setInput(game.Objects.Cursor.amountIn, 10);
+		game.update();
+		assert(game.AchievementsById[16].won, "Unbuffed CpS threshold did not award achievement");
+		near(game.cookiesPs, prediction.cookiesPs, "Actual and predicted buffed production");
+	});
+
+	test("Mobile kitten achievement uses the mobile kitten pool", function () {
+		var data = productionSave([]);
+		[31, 32, 54, 108, 187, 320, 321, 322, 425, 291, 641].forEach(function (id) { data.upgrades[id] = 3; });
+		assert(game.importSave(encode(data)), "Kitten achievement setup failed");
+		assert(!game.AchievementsById[465].won, "Non-pool kittens counted toward Jellicles");
+		game.setPredictiveMode();
+		var prediction = game.setChanges([{gameObj: game.UpgradesById[442]}], [], "CalculateBuildingGains");
+		assert(prediction.earnedAchs.some(function (a) { return a.id === 465; }), "Missing 10-kitten achievement");
+		game.predictiveMode = false;
+		game.UpgradesById[442].setBought(true);
+		game.update();
+		assert(game.AchievementsById[465].won, "10-kitten achievement not awarded");
+		near(game.cookiesPs, prediction.cookiesPs, "Actual and predicted kitten production");
+	});
+
+	test("Mobile Santa level prediction awards the matching achievement", function () {
+		var data = productionSave([]);
+		data.santaLevel = 5;
+		assert(game.importSave(encode(data)), "Santa achievement setup failed");
+		assert(!game.AchievementsById[109].won, "Santa achievement awarded early");
+		game.setPredictiveMode();
+		game.temp.santaLevel = 6;
+		var prediction = game.calculateChanges(1, [], "CalculateBuildingGains");
+		assert(prediction.earnedAchs.some(function (a) { return a.id === 109; }), "Missing predicted Santa achievement");
+		game.resetAchievements(prediction.earnedAchs);
+		game.predictiveMode = false;
+		game.santa.dropEle.selectedIndex = 7;
+		game.update();
+		assert(game.AchievementsById[109].won, "Santa achievement not awarded");
+	});
+
+	test("Mobile save retains actual cookies baked instead of inferred purchase costs", function () {
+		var data = productionSave([]);
+		data.buildings = {Cursor: {amount: 30}};
+		assert(game.importSave(encode(data)), "Cookie total setup failed");
+		assert(!game.AchievementsById[0].won, "Inferred purchase costs awarded a baking achievement");
+		var state = game._serializeCalc();
+		assert(game._importCalcFile(JSON.stringify({format: "cookies-calculator", version: 1,
+			gameVersion: game.version, state: state})), "Calculator state reload failed");
+		assert(!game.AchievementsById[0].won, "Calculator state inflated cookies baked");
 	});
 
 	document.getElementById("results").textContent = results.join("\n");

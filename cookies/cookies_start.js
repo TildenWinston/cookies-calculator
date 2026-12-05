@@ -5085,7 +5085,7 @@ Game.Achievement.prototype.getWon = function (asNum) {
 Game.Achievement.prototype.setWon = function (toggle, temp) {
 	var key = Game.predictiveMode || temp ? "tempWon" : "won";
 	toggle = typeof toggle === "undefined" ? !this[key] : Boolean(toggle);
-	if (this.require) { toggle = toggle || this.require(); }
+	if (this.require && !Game.mobileMode) { toggle = toggle || this.require(); }
 	this[key] = toggle;
 	if (!Game.predictiveMode) {
 		this.tempWon = toggle;
@@ -5107,15 +5107,16 @@ Game.Achievement.prototype.getTooltip = function (crate, update) {
 	}
 	tags += makeTag(loc(this.won ? "Unlocked" : "Locked"));
 
-	var desc = this.desc;
+	var mobileDesc = Game.getMobileAchievementDescription(this);
+	var desc = mobileDesc || this.desc;
 	if (mysterious) {
 		desc = "???";
-	} else if (this.descFunc) {
+	} else if (!mobileDesc && this.descFunc) {
 		desc = this.descFunc();
 	}
 
 	var $div = $('<div class="crateTooltip achievementTooltip">' +
-		'<div class="name">' + (mysterious ? "???" : this.dname) + '</div><div class="tags">' + tags + "</div>" +
+		'<div class="name">' + (mysterious ? "???" : Game.getAchievementName(this)) + '</div><div class="tags">' + tags + "</div>" +
 		'<div class="line"></div><div class="description">' + desc + "</div></div>");
 	this.$tooltipCrate.prependTo($div);
 	$tooltipEle.empty().append($div);
@@ -8283,7 +8284,7 @@ $("#setAchFilter").on("click", function () {
 $("#achReset").on("click", function () {
 	for (var i = 0; i < Game.AchievementsById.length; i++) {
 		var achievement = Game.AchievementsById[i];
-		if (achievement.require) {
+		if (Game.isAchievementAvailable(achievement) && achievement.require) {
 			achievement.won = false;
 		}
 	}
@@ -8293,7 +8294,9 @@ $("#achReset").on("click", function () {
 //same as above
 $("#achDisableAll").on("click", function () {
 	for (var i = 0; i < Game.AchievementsById.length; i++) {
-		Game.AchievementsById[i].won = false;
+		if (Game.isAchievementAvailable(Game.AchievementsById[i])) {
+			Game.AchievementsById[i].won = false;
+		}
 	}
 	Game.scheduleUpdate();
 });
@@ -8301,7 +8304,7 @@ $("#achDisableAll").on("click", function () {
 $("#achEnableAll").on("click", function () {
 	for (var i = 0; i < Game.AchievementsById.length; i++) {
 		var achieve = Game.AchievementsById[i];
-		if (achieve.pool !== "dungeon") {
+		if (Game.isAchievementAvailable(achieve) && achieve.pool !== "dungeon") {
 			achieve.won = true;
 		}
 	}
