@@ -483,6 +483,59 @@ document.getElementById("calculator").onload = function () {
 		near(game.cookiesPs, prediction.cookiesPs, "Actual and predicted production");
 	});
 
+	test("Mobile purchase predictions expose kitten upgrades unlocked by earned achievements", function () {
+		var data = productionSave([]);
+		data.buildings = {Cursor: {amount: 49}};
+		assert(game.importSave(encode(data)), "Kitten unlock setup failed");
+		var kitten = game.UpgradesById[31];
+		assert(!kitten.unlocked, "Kitten helpers should start locked");
+		game.setPredictiveMode();
+		game.temp.AchievementsOwned = 12;
+		var prediction = game.setChanges(
+			[{gameObj: game.Objects.Cursor, amount: 50}], [], "CalculateBuildingGains"
+		);
+		assert(prediction.earnedAchs.some(function (achievement) { return achievement.id === 36; }),
+			"Cursor purchase did not earn its achievement");
+		assert(Array.isArray(prediction.earnedUpgrades) &&
+			prediction.earnedUpgrades.some(function (upgrade) { return upgrade.id === kitten.id; }),
+			"Predicted achievement did not expose the kitten unlock");
+		game.predictiveMode = false;
+		game.update();
+
+		var earned = productionSave([]);
+		earned.achievs = {};
+		for (var id = 0; id < 13; id++) { earned.achievs[id] = 1; }
+		assert(game.importSave(encode(earned)), "Earned kitten unlock setup failed");
+		assert(game.UpgradesById[31].unlocked, "Earned mobile achievements did not unlock Kitten helpers");
+	});
+
+	test("Wrinkler ambergris appears as a priced mobile recommendation", function () {
+		var data = productionSave([]);
+		assert(game.importSave(encode(data)), "Ambergris recommendation setup failed");
+		setMode(false);
+		assert(!game.recommendList.some(function (rec) { return rec.name === "Wrinkler ambergris"; }),
+			"Desktop recommendations should not include mobile ambergris");
+		setMode(true);
+
+		var baseline = game.unbuffedCookiesPs;
+		var recommendation = game.recommendList.find(function (rec) { return rec.name === "Wrinkler ambergris"; });
+		assert(recommendation, "Ambergris recommendation missing");
+		assert(recommendation.price === Math.ceil(Math.max(1000000, baseline * 3600)), "Ambergris purchase price");
+		near(recommendation.cpsObj.cookiesPsDiff, baseline * 0.06, "Ambergris production prediction");
+		recommendation.gameObj.buy();
+		game.update();
+		assert(game.HasMobileUpgrade(875), "Ambergris recommendation did not enable the upgrade");
+		near(game.cookiesPs, baseline * 1.06, "Ambergris purchased production");
+		assert(game.UpgradesById[39].getPrice() === 990000000, "Ambergris upgrade price discount");
+
+		var scaledCost = productionSave([]);
+		scaledCost.buildings.Grandma = {amount: 300};
+		assert(game.importSave(encode(scaledCost)), "Scaled ambergris price setup failed");
+		recommendation = game.recommendList.find(function (rec) { return rec.name === "Wrinkler ambergris"; });
+		assert(recommendation && recommendation.price === Math.ceil(Math.max(1000000, game.unbuffedCookiesPs * 3600)),
+			"Ambergris CpS-scaled purchase price");
+	});
+
 	test("Mobile upgrade predictions count mobile upgrades and exclude prestige", function () {
 		var data = productionSave([]);
 		for (var id = 0; id < 18; id++) { data.upgrades[id] = 3; }

@@ -262,7 +262,7 @@
 		});
 		var eggMult = 1;
 		for (i = 210; i <= 221; i++) { if (has(i)) { eggMult *= 1.01; } }
-		if (Game.mobileUpgradeStates && (Game.mobileUpgradeStates[875] & 1)) { cpsMult *= 1.06; }
+		if (Game.HasMobileUpgrade(875)) { cpsMult *= 1.06; }
 		if (has(165)) { cpsMult *= 1 + 0.03 * Game.Get("santaLevel"); }
 		if (has(228)) {
 			var days = Math.min(100, Math.max(0, Math.floor((Date.now() - Game.startDate) / 10000) * 10 / 86400));
