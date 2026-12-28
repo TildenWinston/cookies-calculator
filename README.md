@@ -20,7 +20,7 @@ Use **Convert to desktop save** in mobile mode or **Convert to mobile save** in 
 
 The mobile achievement list and milk count use the v8 achievement set. Achievements based on observable buildings, upgrades, unbuffed CpS, cookies baked, and Santa level are awarded automatically and included in purchase predictions. Historical achievements requiring untracked counters or events remain as imported or manually selected.
 
-Use **Export calculator state to file** to download the current calculator state as JSON, and **Import calculator state from file** to restore it and replace the browser's calculator save. These files are separate from Cookie Clicker game saves.
+Use **Export calculator state to file** to download the current calculator state as timestamped JSON, and **Import calculator state from file** to restore it and replace the browser's calculator save. These files are separate from Cookie Clicker game saves.
 
 To run the save-import regression checks automatically, install Google Chrome or Chromium and run `python3 cookies/tests/run_browser_tests.py`. The same browser checks run on pushes and pull requests. To inspect the results manually, serve the site and open `/cookies/tests/save-import.html`.
 
