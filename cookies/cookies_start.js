@@ -8034,6 +8034,32 @@ $("#reimportSave").on("click", function () {
 	Game.importSave(Game.storedImport);
 });
 
+function downloadConvertedSave(result, target) {
+	var url = URL.createObjectURL(new Blob([result.save], {type: "text/plain"}));
+	var link = document.createElement("a");
+	link.href = url;
+	link.download = "cookies-calculator-" + target + "-save.txt";
+	document.body.appendChild(link);
+	link.click();
+	document.body.removeChild(link);
+	setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+	if (result.warnings.length) {
+		alert("Conversion completed with state omitted or reset:\n\n- " + result.warnings.join("\n- "));
+	}
+}
+
+$("#convertSaveToDesktop").on("click", function () {
+	downloadConvertedSave(Game.convertSaveToDesktop(), "desktop");
+});
+
+$("#convertSaveToMobile").on("click", function () {
+	try {
+		downloadConvertedSave(Game.convertSaveToMobile(), "mobile");
+	} catch (error) {
+		alert("Could not convert the save: " + error.message);
+	}
+});
+
 $("#saveFileInput").on("change", function (ev) {
 	if (ev.target.files.length == 0) { return false; }
 	var file = ev.target.files[0];
