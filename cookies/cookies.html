@@ -33,7 +33,12 @@
 		<a id="convertSaveToMobile" data-title="Download a mobile v8 save; unsupported desktop-only state is reset.">Convert to mobile save</a>
 		<label data-title="Use mobile v8 production and pricing calculations. Some desktop-only upgrades and mobile-specific mechanics are not modeled."><input id="mobileModeCheck" type="checkbox"> Mobile mode</label>
 		<label id="mobileUpgrade875Label" class="hidden" data-title="Mobile Wrinkler ambergris grants +6% CpS and makes upgrades 1% cheaper."><input id="mobileUpgrade875Check" type="checkbox"> Wrinkler ambergris</label>
-		<span id="mobilePowerClickNotice" class="hidden"><span id="mobilePowerClickText"></span> <button type="button" id="removeMobilePowerClick">Remove power-click buff</button></span>
+		<div id="mobilePowerClickNotice" class="hidden">
+			<strong>Mobile save buffs</strong>
+			<span id="mobileBuffSnapshotNote">Saved snapshot; timers do not expire in the calculator.</span>
+			<ul id="mobileBuffList"></ul>
+			<button type="button" id="removeMobilePowerClick">Clear all mobile save buffs</button>
+		</div>
 		&nbsp;|&nbsp;&nbsp;
 		<a id="calcSave" data-title="Save current buildings, upgrades, etc.">Save calculator state</a>
 		<label><input id="calcAutoSave" type="checkbox"> Auto save calculator</label>

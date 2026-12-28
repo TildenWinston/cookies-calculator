@@ -489,13 +489,33 @@ document.getElementById("calculator").onload = function () {
 
 	test("Imported power-click buff is visible and removable", function () {
 		var data = productionSave([]);
-		data.buffs = [{type: "powerClick", t: 30, tm: 30, p: 3}];
+		data.buffs = [
+			{type: "frenzy", t: 30, tm: 30, p: 7},
+			{type: "powerClick", t: 30, tm: 30, p: 3},
+			{type: "unknownEffect", t: 30, tm: 30, p: 2}
+		];
 		assert(game.importSave(encode(data)), "Buff setup failed");
-		near(game.cookiesPs, 9.6, "Power-click production");
 		assert(!win.document.getElementById("mobilePowerClickNotice").classList.contains("hidden"), "Buff notice missing");
+		assert(win.document.getElementById("mobileBuffSnapshotNote").textContent.indexOf("do not expire") !== -1,
+			"Snapshot timer behavior was not communicated");
+		var list = win.document.getElementById("mobileBuffList");
+		assert(list.textContent.indexOf("Frenzy") !== -1 && list.textContent.indexOf("Power click") !== -1 &&
+			list.textContent.indexOf("unknownEffect") !== -1, "Mobile save buffs were not listed");
+		setMode(false);
+		assert(win.document.getElementById("mobilePowerClickNotice").classList.contains("hidden") &&
+			Object.keys(game.Buffs).some(function (name) { return game.Buffs[name].type === "frenzy"; }),
+			"Desktop mode should hide mobile controls and retain its active buff");
+		setMode(true);
+		var removeFrenzy = list.querySelector('button[data-mobile-buff-type="frenzy"]');
+		assert(removeFrenzy, "Per-buff removal control missing");
+		removeFrenzy.click();
+		game.update();
+		near(game.cookiesPs, 9.6, "Production after removing one buff");
+		assert(!Object.keys(game.Buffs).some(function (name) { return game.Buffs[name].type === "frenzy"; }),
+			"Removing a listed buff left its desktop effect active");
 		win.document.getElementById("removeMobilePowerClick").click();
 		game.update();
-		near(game.cookiesPs, 3.2, "Production after removing buff");
+		assert(game.mobileBuffs.length === 0, "Clear-all did not remove unsupported mobile buffs");
 		assert(win.document.getElementById("mobilePowerClickNotice").classList.contains("hidden"), "Buff notice not cleared");
 	});
 
