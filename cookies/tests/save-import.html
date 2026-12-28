@@ -275,6 +275,46 @@ document.getElementById("calculator").onload = function () {
 		}
 	});
 
+	test("Calculator file exports include a filesystem-safe timestamp without changing the JSON format", function () {
+		var expectedState = game._serializeCalc();
+		var NativeDate = win.Date;
+		var NativeBlob = win.Blob;
+		var nativeCreateObjectURL = win.URL.createObjectURL;
+		var nativeRevokeObjectURL = win.URL.revokeObjectURL;
+		var nativeAnchorClick = win.HTMLAnchorElement.prototype.click;
+		var nativeScheduleUpdate = game.scheduleUpdate;
+		var filename = "";
+		var exportedText = "";
+		function FixedDate() { return new NativeDate("2026-12-04T16:53:00.000Z"); }
+		FixedDate.now = function () { return NativeDate.parse("2026-12-04T16:53:00.000Z"); };
+		FixedDate.prototype = NativeDate.prototype;
+		try {
+			win.Date = FixedDate;
+			win.Blob = function (parts, options) {
+				exportedText = parts[0];
+				return new NativeBlob(parts, options);
+			};
+			win.URL.createObjectURL = function () { return "blob:test"; };
+			win.URL.revokeObjectURL = function () {};
+			win.HTMLAnchorElement.prototype.click = function () { filename = this.download; };
+			game.scheduleUpdate = function (delay, callback) { if (callback) { callback(); } };
+			win.jQuery("#calcExport").trigger("click");
+		} finally {
+			win.Date = NativeDate;
+			win.Blob = NativeBlob;
+			win.URL.createObjectURL = nativeCreateObjectURL;
+			win.URL.revokeObjectURL = nativeRevokeObjectURL;
+			win.HTMLAnchorElement.prototype.click = nativeAnchorClick;
+			game.scheduleUpdate = nativeScheduleUpdate;
+		}
+		assert(filename === "cookies-calculator-save-2026-12-04-1653.json",
+			"Timestamped filename format: " + filename);
+		var file = JSON.parse(exportedText);
+		assert(file.format === "cookies-calculator" && file.version === 1 &&
+			file.gameVersion === game.version && file.state === expectedState, "Exported JSON format or state changed");
+		assert(game._importCalcFile(exportedText), "Timestamped calculator file was not importable");
+	});
+
 	test("Mobile saves convert to desktop without changing the calculator state", function () {
 		var data = productionSave(["Thousand fingers"]);
 		data.cookies = 2468;

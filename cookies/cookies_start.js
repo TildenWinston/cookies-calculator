@@ -8119,7 +8119,8 @@ $("#calcExport").on("click", function () {
 		var url = URL.createObjectURL(new Blob([JSON.stringify(data)], {type: "application/json"}));
 		var link = document.createElement("a");
 		link.href = url;
-		link.download = "cookies-calculator-save.json";
+		var timestamp = new Date().toISOString().slice(0, 16).replace("T", "-").replace(":", "");
+		link.download = "cookies-calculator-save-" + timestamp + ".json";
 		document.body.appendChild(link);
 		link.click();
 		document.body.removeChild(link);
