@@ -74,6 +74,65 @@ document.getElementById("calculator").onload = function () {
 		assert(!win.document.getElementById("mobileModeCheck").checked, "Default toggle state");
 	});
 
+	test("Generated desktop and mobile saves match the building formula oracle", function () {
+		[
+			{cursor: 0, grandma: 0, farm: 0, buy: 1},
+			{cursor: 1, grandma: 2, farm: 3, buy: 10},
+			{cursor: 7, grandma: 11, farm: 4, buy: 4},
+			{cursor: 30, grandma: 0, farm: 9, buy: 10}
+		].forEach(function (row) {
+			var data = productionSave([]);
+			data.buildings = {
+				Cursor: {amount: row.cursor},
+				Grandma: {amount: row.grandma},
+				Farm: {amount: row.farm}
+			};
+			assert(game.importSave(encode(data)), "Generated mobile save import failed");
+
+			var expectedCps = row.cursor * 0.1 + row.grandma + row.farm * 8;
+			near(game.CalculateMobileGains().cookiesPs, expectedCps, "Mobile formula oracle CpS");
+			near(game.cookiesPerClick, 1, "Mobile formula oracle click power");
+			var mobilePrice = 0;
+			for (var i = row.cursor; i < row.cursor + row.buy; i++) {
+				mobilePrice += 15 * Math.pow(1.15, i);
+			}
+			assert(game.Objects.Cursor.getPriceSum(row.cursor, row.cursor + row.buy) === Math.ceil(mobilePrice),
+				"Mobile formula oracle bulk price");
+
+			setMode(false);
+			near(game.cookiesPs, expectedCps, "Desktop formula oracle CpS");
+			var desktopPrice = 0;
+			for (var j = row.cursor; j < row.cursor + row.buy; j++) {
+				desktopPrice += Math.ceil(15 * Math.pow(1.15, j));
+			}
+			assert(game.Objects.Cursor.getPriceSum(row.cursor, row.cursor + row.buy) === desktopPrice,
+				"Desktop formula oracle bulk price");
+			var desktopSave = win.encodeSave(game.version + "||" + game._serializeCalc());
+			assert(game.importSave(desktopSave), "Generated desktop save import failed");
+			assert(game.mobileMode === false && game.Objects.Cursor.amount === row.cursor,
+				"Generated desktop save did not preserve mode/buildings");
+			near(game.cookiesPs, expectedCps, "Imported desktop formula oracle CpS");
+		});
+	});
+
+	test("Empty and future-version synthetic mobile saves are handled explicitly", function () {
+		var empty = mobile();
+		empty.buildings = {};
+		empty.upgrades = {};
+		empty.achievs = {};
+		empty.wrinklers = [];
+		empty.buffs = [];
+		assert(game.importSave(encode(empty)), "Empty mobile save import failed");
+		assert(game.ObjectsById.every(function (building) { return building.amount === 0; }),
+			"Empty mobile save did not clear buildings");
+
+		var future = mobile();
+		future.lastVersion = 9;
+		assert(game.importSave(encode(future)), "Future-version mobile save import failed");
+		assert(alerts.some(function (message) { return message.indexOf("newer version") !== -1; }),
+			"Future-version warning missing");
+	});
+
 	test("Mobile fields, named buildings, flags, wrinklers, and buffs", function () {
 		var data = mobile();
 		data.upgrades[game.GetUpgrade("Permanent upgrade slot I").id] = 3;

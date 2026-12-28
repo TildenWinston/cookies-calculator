@@ -20,6 +20,6 @@ The mobile achievement list and milk count use the v8 achievement set. Achieveme
 
 Use **Export calculator state to file** to download the current calculator state as JSON, and **Import calculator state from file** to restore it and replace the browser's calculator save. These files are separate from Cookie Clicker game saves.
 
-To run the save-import regression checks, serve the site and open `/cookies/tests/save-import.html`.
+To run the save-import regression checks automatically, install Google Chrome or Chromium and run `python3 cookies/tests/run_browser_tests.py`. The same browser checks run on pushes and pull requests. To inspect the results manually, serve the site and open `/cookies/tests/save-import.html`.
 
 The original author states that the code is MIT-licensed; see [license.txt](license.txt). Cookie Clicker and its artwork belong to their respective owners; third-party libraries retain their own notices.
