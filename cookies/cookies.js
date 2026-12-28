@@ -1160,6 +1160,14 @@ Game.syncMobileControls = function () {
 	if (mobileUpgradeLabel) {
 		mobileUpgradeLabel.classList.toggle("hidden", !Game.mobileMode);
 	}
+	var convertDesktop = byId("convertSaveToDesktop");
+	var convertMobile = byId("convertSaveToMobile");
+	if (convertDesktop) {
+		convertDesktop.classList.toggle("hidden", !Game.mobileMode);
+	}
+	if (convertMobile) {
+		convertMobile.classList.toggle("hidden", Game.mobileMode);
+	}
 	var powerClickNotice = byId("mobilePowerClickNotice");
 	var powerClickText = byId("mobilePowerClickText");
 	if (powerClickNotice && powerClickText) {
@@ -3876,6 +3884,198 @@ Game._serializeCalc = function () {
 	}
 
 	return save;
+};
+
+Game.convertSaveToDesktop = function () {
+	var warnings = [];
+	if (Game.HasMobileUpgrade(875) || Game.mobileUpgradeStates[281] ||
+		Object.keys(Game.mobileUpgradeStates).some(function (id) {
+			return id !== "281" && id !== "875" && Game.mobileUpgradeStates[id];
+		})) {
+		warnings.push("Mobile-only upgrades were reset.");
+	}
+
+	var desktopBuffTypes = {
+		frenzy: true, elderFrenzy: true, clot: true, dragonHarvest: true,
+		sales: true, cursedFinger: true, clickFrenzy: true, dragonflight: true
+	};
+	var unsupportedBuffs = Game.mobileBuffs.filter(function (buff) {
+		return buff.t > 0 && !desktopBuffTypes[buff.type] &&
+			!/^(buildingBuff|buildingDebuff)\d+$/.test(buff.type);
+	});
+	if (unsupportedBuffs.length) {
+		warnings.push("Mobile-only or unrecognized buffs were reset: " +
+			unsupportedBuffs.map(function (buff) { return buff.type; }).join(", ") + ".");
+	}
+
+	var original = {
+		mobileMode: Game.mobileMode,
+		mobileUpgradeStates: Game.mobileUpgradeStates,
+		mobileBuffs: Game.mobileBuffs,
+		mobileBuffTimestamp: Game.mobileBuffTimestamp,
+		powerClicks: Game.powerClicks,
+		powerClicksTotal: Game.powerClicksTotal,
+		cookiesBaked: Game.cookiesBaked
+	};
+	try {
+		Game.mobileMode = false;
+		Game.mobileUpgradeStates = {281: 0, 875: 0};
+		Game.mobileBuffs = [];
+		Game.powerClicks = 0;
+		Game.powerClicksTotal = 0;
+		Game.cookiesBaked = byId("cookiesBaked").parsedValue;
+		return {
+			save: window.encodeSave(Game.version + "||" + Game._serializeCalc()),
+			warnings: warnings
+		};
+	} finally {
+		Game.mobileMode = original.mobileMode;
+		Game.mobileUpgradeStates = original.mobileUpgradeStates;
+		Game.mobileBuffs = original.mobileBuffs;
+		Game.mobileBuffTimestamp = original.mobileBuffTimestamp;
+		Game.powerClicks = original.powerClicks;
+		Game.powerClicksTotal = original.powerClicksTotal;
+		Game.cookiesBaked = original.cookiesBaked;
+	}
+};
+
+Game.convertSaveToMobile = function () {
+	var warnings = [];
+	var seed = String(Game.seed || "");
+	if (/[|;]/.test(seed)) {
+		throw new Error("The current seed cannot be represented in a mobile save.");
+	}
+
+	var mobileSave = {
+		lastVersion: 8,
+		time: Date.now(),
+		runStart: Number.isFinite(Number(Game.startDate)) ? Number(Game.startDate) : Date.now(),
+		seed: seed,
+		cookies: importCookies,
+		cookiesEarned: byId("cookiesBaked").parsedValue,
+		cookiesReset: byId("cookiesReset").parsedValue,
+		pledges: Game.pledges,
+		santaLevel: Game.santaLevel,
+		seasonUses: Game.seasonUses,
+		season: Game.season || "",
+		dragonLevel: Game.dragonLevel,
+		dragonAura: Game.dragonAura,
+		dragonAura2: Game.dragonAura2,
+		permanentUpgrades: [],
+		buildings: {},
+		upgrades: {},
+		achievs: {},
+		wrinklers: [],
+		buffs: [],
+		powerClicks: Game.powerClicks,
+		powerClicksTotal: Game.powerClicksTotal
+	};
+
+	var resetBuildingLevels = false;
+	var resetMinigames = false;
+	var omittedPermanentUpgrades = false;
+	var omittedDesktopUpgrades = false;
+	var omittedAchievements = false;
+	Game.ObjectsById.forEach(function (building) {
+		mobileSave.buildings[building.name] = {amount: building.amount};
+		if (building.level > 0) {
+			resetBuildingLevels = true;
+		}
+		if (building.minigame && building.minigame.save && building.minigame.save()) {
+			resetMinigames = true;
+		}
+	});
+	if (resetBuildingLevels) { warnings.push("Desktop building levels were reset."); }
+	if (resetMinigames) { warnings.push("Desktop minigame state was reset."); }
+	mobileSave.permanentUpgrades = Game.permanentUpgrades.map(function (id) {
+		if (id === -1) { return -1; }
+		var upgrade = Game.UpgradesById[id];
+		if (!upgrade || !Game.isMobileUpgrade(upgrade)) {
+			omittedPermanentUpgrades = true;
+			return -1;
+		}
+		return id;
+	});
+	if (omittedPermanentUpgrades) { warnings.push("Permanent upgrades unavailable on mobile were cleared."); }
+	Game.UpgradesById.forEach(function (upgrade) {
+		if (!Game.isMobileUpgrade(upgrade)) {
+			if (upgrade.bought || upgrade.unlocked) {
+				omittedDesktopUpgrades = true;
+			}
+			return;
+		}
+		mobileSave.upgrades[upgrade.id] = (upgrade.unlocked || upgrade.bought ? 2 : 0) |
+			(upgrade.bought ? 1 : 0);
+	});
+	if (omittedDesktopUpgrades) { warnings.push("Desktop-only upgrades were omitted."); }
+	Object.keys(Game.mobileUpgradeStates).forEach(function (id) {
+		if (Game.mobileUpgradeStates[id]) {
+			mobileSave.upgrades[id] = Game.mobileUpgradeStates[id];
+		}
+	});
+	Game.AchievementsById.forEach(function (achievement) {
+		if (Game.isMobileAchievementDefined(achievement)) {
+			mobileSave.achievs[achievement.id] = Number(achievement.won);
+		} else if (achievement.won) {
+			omittedAchievements = true;
+		}
+	});
+	if (omittedAchievements) { warnings.push("Achievements unavailable on mobile were omitted."); }
+
+	var wrinklerCount = byId("numWrinklersIn").parsedValue;
+	for (var i = 0; i < wrinklerCount; i++) {
+		mobileSave.wrinklers.push({s: 1, t: 0});
+	}
+	if (wrinklerCount) {
+		warnings.push("Only the active wrinkler count is tracked; individual stomach contents were not preserved.");
+	}
+	if (Game.lumps > 0) { warnings.push("Sugar lumps were reset."); }
+	if (Game.heralds > 0) { warnings.push("Heralds were reset."); }
+
+	var exportedMobileBuffs = {};
+	mobileSave.buffs = Game.mobileBuffs.filter(function (buff) { return buff.t > 0; })
+		.map(function (buff) {
+			exportedMobileBuffs[buff.type] = true;
+			return {type: buff.type, t: buff.t, tm: buff.tm, p: buff.p};
+		});
+	if (!Game.mobileMode) {
+		var mobileBuffTypes = {
+			frenzy: "frenzy",
+			"blood frenzy": "elderFrenzy",
+			clot: "clot",
+			"dragon harvest": "dragonHarvest",
+			"everything must go": "sales",
+			"cursed finger": "cursedFinger",
+			"click frenzy": "clickFrenzy",
+			dragonflight: "dragonflight"
+		};
+		Object.keys(Game.Buffs).forEach(function (name) {
+			var buff = Game.Buffs[name];
+			if (!buff || !(buff.time > 0)) { return; }
+			var type = mobileBuffTypes[buff.type];
+			var buildingMatch = /^(building buff|building debuff)$/.exec(buff.type);
+			if (buildingMatch) {
+				type = (buff.type === "building buff" ? "buildingBuff" : "buildingDebuff") + buff.arg2;
+			}
+			if (type && exportedMobileBuffs[type]) { return; }
+			if (!type) {
+				warnings.push("Buffs unavailable on mobile were omitted: " + buff.name + ".");
+				return;
+			}
+			exportedMobileBuffs[type] = true;
+			mobileSave.buffs.push({
+				type: type,
+				t: buff.time / Game.fps,
+				tm: buff.time / Game.fps,
+				p: Number(buff.multCpS || buff.multClick || buff.power) || 0
+			});
+		});
+	}
+
+	return {
+		save: window.utf8_to_b64(JSON.stringify(mobileSave)),
+		warnings: warnings
+	};
 };
 
 Game._saveCalc = function () {

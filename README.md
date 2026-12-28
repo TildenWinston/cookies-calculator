@@ -16,6 +16,8 @@ In the Prestige tab, enable a permanent upgrade slot and choose its upgrade unde
 
 Mobile mode uses the supplied mobile version 8 production and pricing formulas, including mobile-specific cursor upgrades, cookies, power clicks, buffs and wrinklers. Mobile imports restore buildings, cookies, prestige, upgrades and achievements, permanent slots, season, dragon auras, active wrinkler count, and production/click buffs. Desktop-only building levels, minigames, sugar lumps, and heralds are reset. Purchase predictions include observable achievements and upgrades unlocked by a hypothetical purchase. Wrinkler ambergris is available as a priced mobile purchase recommendation and can also be toggled manually. Imported buffs represent a snapshot and do not expire in the calculator.
 
+Use **Convert to desktop save** in mobile mode or **Convert to mobile save** in desktop mode to download a game save in the other format. Conversion keeps shared state where possible and warns about state that was reset or omitted, including building levels, minigames, sugar lumps, heralds, unavailable upgrades or achievements, and unrepresentable buffs.
+
 The mobile achievement list and milk count use the v8 achievement set. Achievements based on observable buildings, upgrades, unbuffed CpS, cookies baked, and Santa level are awarded automatically and included in purchase predictions. Historical achievements requiring untracked counters or events remain as imported or manually selected.
 
 Use **Export calculator state to file** to download the current calculator state as JSON, and **Import calculator state from file** to restore it and replace the browser's calculator save. These files are separate from Cookie Clicker game saves.

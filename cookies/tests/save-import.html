@@ -72,6 +72,14 @@ document.getElementById("calculator").onload = function () {
 	test("Desktop mode is the default before importing", function () {
 		assert(game.mobileMode === false, "Fresh calculator should default to desktop");
 		assert(!win.document.getElementById("mobileModeCheck").checked, "Default toggle state");
+		assert(win.document.getElementById("convertSaveToDesktop").classList.contains("hidden") &&
+			!win.document.getElementById("convertSaveToMobile").classList.contains("hidden"),
+			"Desktop mode should offer mobile conversion");
+		setMode(true);
+		assert(!win.document.getElementById("convertSaveToDesktop").classList.contains("hidden") &&
+			win.document.getElementById("convertSaveToMobile").classList.contains("hidden"),
+			"Mobile mode should offer desktop conversion");
+		setMode(false);
 	});
 
 	test("Generated desktop and mobile saves match the building formula oracle", function () {
@@ -225,6 +233,44 @@ document.getElementById("calculator").onload = function () {
 			if (previous === null) { win.localStorage.removeItem("CCalc.CalcSave"); }
 			else { win.localStorage.setItem("CCalc.CalcSave", previous); }
 		}
+	});
+
+	test("Mobile saves convert to desktop without changing the calculator state", function () {
+		var data = productionSave(["Thousand fingers"]);
+		data.cookies = 2468;
+		data.buffs = [{type: "frenzy", t: 30, tm: 77, p: 7}, {type: "powerClick", t: 20, tm: 20, p: 2}];
+		assert(game.importSave(encode(data)), "Mobile conversion setup failed");
+		setMode(true);
+		var before = game._serializeCalc();
+		var converted = game.convertSaveToDesktop();
+		assert(converted.save && converted.warnings.some(function (warning) {
+			return warning.indexOf("Mobile-only or unrecognized buffs") === 0;
+		}), "Conversion should warn about mobile-only buffs");
+		assert(game._serializeCalc() === before, "Conversion changed the current calculator state");
+		assert(game.importSave(converted.save), "Converted desktop save was rejected");
+		assert(!game.mobileMode && game.Objects.Cursor.amount === 2, "Converted desktop buildings or mode were incorrect");
+		assert(game.HasUpgrade("Thousand fingers"), "Converted desktop upgrade was lost");
+		assert(Object.keys(game.Buffs).some(function (name) { return game.Buffs[name].type === "frenzy"; }),
+			"Supported mobile buff was not preserved in desktop save");
+	});
+
+	test("Desktop saves convert to mobile with warnings for dropped state", function () {
+		var source = mobile();
+		source.powerClicks = 4;
+		source.powerClicksTotal = 10;
+		source.upgrades[281] = 3;
+		assert(game.importSave(encode(source)), "Desktop conversion setup failed");
+		setMode(false);
+		game.Objects.Cursor.level = 2;
+		var converted = game.convertSaveToMobile();
+		var data = JSON.parse(win.b64_to_utf8(converted.save));
+		assert(converted.warnings.some(function (warning) { return warning.indexOf("Desktop building levels") === 0; }),
+			"Conversion should warn about reset building levels");
+		assert(data.powerClicks === 4 && data.powerClicksTotal === 10 && data.upgrades[281] === 3,
+			"Switching to desktop mode lost mobile-only save state");
+		assert(data.lastVersion === 8 && data.buildings.Cursor.amount === 34, "Mobile save format or building count");
+		assert(game.importSave(converted.save), "Converted mobile save was rejected");
+		assert(game.mobileMode && game.Objects.Cursor.amount === 34, "Converted mobile state was not restored");
 	});
 
 	test("Mode toggle recalculates without discarding imported state; re-import detects mobile again", function () {
