@@ -7490,6 +7490,7 @@ Game.killBuff = function (name) {
 		}
 		buff.$crate.remove();
 		delete Game.Buffs[name];
+		Game.syncMobileControls();
 	}
 };
 
@@ -8024,10 +8025,38 @@ $("#mobileUpgrade875Check").on("change", function () {
 	Game.setMobileUpgrade(875, this.checked);
 });
 
-$("#removeMobilePowerClick").on("click", function () {
-	Game.mobileBuffs = Game.mobileBuffs.filter(function (buff) { return buff.type !== "powerClick"; });
+Game.removeMobileBuffs = function (types) {
+	var selected = {};
+	types.forEach(function (type) { selected[type] = true; });
+	var mobileTypeByBuffType = {
+		"frenzy": "frenzy",
+		"blood frenzy": "elderFrenzy",
+		"clot": "clot",
+		"dragon harvest": "dragonHarvest",
+		"everything must go": "sales",
+		"cursed finger": "cursedFinger",
+		"click frenzy": "clickFrenzy",
+		"dragonflight": "dragonflight"
+	};
+	Object.keys(Game.Buffs).forEach(function (name) {
+		var buff = Game.Buffs[name];
+		var type = mobileTypeByBuffType[buff.type];
+		if (buff.type === "building buff" || buff.type === "building debuff") {
+			type = (buff.type === "building buff" ? "buildingBuff" : "buildingDebuff") + buff.arg2;
+		}
+		if (selected[type]) { Game.killBuff(name); }
+	});
+	Game.mobileBuffs = Game.mobileBuffs.filter(function (buff) { return !selected[buff.type]; });
 	Game.syncMobileControls();
 	Game.scheduleUpdate();
+};
+
+$("#mobileBuffList").on("click", "button", function () {
+	Game.removeMobileBuffs([this.dataset.mobileBuffType]);
+});
+
+$("#removeMobilePowerClick").on("click", function () {
+	Game.removeMobileBuffs(Game.mobileBuffs.map(function (buff) { return buff.type; }));
 });
 
 $("#reimportSave").on("click", function () {

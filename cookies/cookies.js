@@ -1168,17 +1168,48 @@ Game.syncMobileControls = function () {
 	if (convertMobile) {
 		convertMobile.classList.toggle("hidden", Game.mobileMode);
 	}
-	var powerClickNotice = byId("mobilePowerClickNotice");
-	var powerClickText = byId("mobilePowerClickText");
-	if (powerClickNotice && powerClickText) {
-		var active = Game.mobileBuffs.filter(function (buff) {
-			return buff.type === "powerClick" && buff.t > 0;
+	var mobileBuffNotice = byId("mobilePowerClickNotice");
+	var mobileBuffList = byId("mobileBuffList");
+	var activeMobileBuffs = Game.mobileBuffs.filter(function (buff) { return buff.t > 0; });
+	if (mobileBuffNotice) {
+		mobileBuffNotice.classList.toggle("hidden", !Game.mobileMode || !activeMobileBuffs.length);
+	}
+	if (mobileBuffList) {
+		mobileBuffList.textContent = "";
+		mobileBuffList.setAttribute("aria-label", "Active mobile save buffs");
+		var mobileBuffNames = {
+			frenzy: "Frenzy",
+			elderFrenzy: "Elder frenzy",
+			clot: "Clot",
+			dragonHarvest: "Dragon harvest",
+			sales: "Everything must go",
+			cursedFinger: "Cursed finger",
+			clickFrenzy: "Click frenzy",
+			dragonflight: "Dragonflight",
+			powerClick: "Power click",
+			cookieStorm: "Cookie storm"
+		};
+		activeMobileBuffs.forEach(function (buff) {
+			var name = mobileBuffNames[buff.type] || buff.type;
+			var buildingBuff = /^(buildingBuff|buildingDebuff)(\d+)$/.exec(buff.type);
+			if (buildingBuff && Game.ObjectsById[Number(buildingBuff[2])]) {
+				var building = Game.ObjectsById[Number(buildingBuff[2])];
+				name = (buildingBuff[1] === "buildingBuff" ? "Building buff: " : "Building debuff: ") +
+					building.displayName;
+			}
+			var item = document.createElement("li");
+			var details = document.createElement("span");
+			details.textContent = name + (buff.p ? " ×" + buff.p : "") +
+				" (" + buff.t + "s remaining)";
+			item.appendChild(details);
+			var remove = document.createElement("button");
+			remove.type = "button";
+			remove.dataset.mobileBuffType = buff.type;
+			remove.textContent = "Remove";
+			remove.setAttribute("aria-label", "Remove " + name);
+			item.appendChild(remove);
+			mobileBuffList.appendChild(item);
 		});
-		powerClickNotice.classList.toggle("hidden", !Game.mobileMode || !active.length);
-		powerClickText.textContent = active.map(function (buff) {
-			return "Power-click buff: ×" + buff.p +
-				" (" + buff.t + "s remaining in saved snapshot; does not expire here)";
-		}).join("; ");
 	}
 };
 
