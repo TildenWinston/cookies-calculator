@@ -366,6 +366,7 @@ var Game = {
 		kittensOwned: 0,
 		AchievementsOwned: 0,
 		LockedAchievements: [],
+		mobileUpgradeStates: {},
 
 		cpsObj: {},
 
@@ -1174,7 +1175,7 @@ Game.syncMobileControls = function () {
 };
 
 Game.HasMobileUpgrade = function (id) {
-	return Boolean((Game.mobileUpgradeStates[id] || 0) & 1);
+	return Boolean((Game.Get("mobileUpgradeStates")[id] || 0) & 1);
 };
 
 Game.setMobileUpgrade = function (id, bought) {
@@ -1182,6 +1183,13 @@ Game.setMobileUpgrade = function (id, bought) {
 	Game.mobileUpgradeStates[id] = (state & 2) | (bought ? 1 : 0);
 	Game.syncMobileControls();
 	Game.scheduleUpdate();
+};
+
+Game.mobileAmbergrisCandidate = {
+	type: "mobileUpgrade",
+	id: 875,
+	name: "Wrinkler ambergris",
+	buy: function () { Game.setMobileUpgrade(875, true); }
 };
 
 //shortcut function to set either current or temporary property of Game
@@ -1958,7 +1966,7 @@ Game.update = function () {
 		upgrade = Game.UpgradesById[i];
 		upgrade.setPrice();
 
-		if (!Game.mobileMode && !upgrade.unlocked && upgrade.require) {
+		if ((!Game.mobileMode || Game.isMobileUpgrade(upgrade)) && !upgrade.unlocked && upgrade.require) {
 			upgrade.unlocked = Boolean(upgrade.require());
 		}
 
@@ -2267,6 +2275,25 @@ Game.updateUpgrades = function () {
 			}
 		}
 	}
+
+	if (Game.mobileMode && !Game.HasMobileUpgrade(875)) {
+		var ambergrisPrice = Math.ceil(Math.max(1000000, Game.unbuffedCookiesPs * 3600));
+		Game.mobileAmbergrisCandidate.price = ambergrisPrice;
+		var ambergrisCpsObj = Game.setChanges([
+			{gameObj: Game.mobileAmbergrisCandidate, price: ambergrisPrice}
+		], []);
+		if (ambergrisCpsObj.amort > 0 && ambergrisCpsObj.rate > 0) {
+			Game.recommendList.push({
+				type: "mobile upgrade",
+				name: Game.mobileAmbergrisCandidate.name,
+				price: ambergrisPrice,
+				gameObj: Game.mobileAmbergrisCandidate,
+				order: Game.UpgradesById.length,
+				cpsObj: ambergrisCpsObj,
+				rate: ambergrisCpsObj.rate
+			});
+		}
+	}
 };
 
 //sets temporary changes to the game state to calculate them, takes an array of js objects
@@ -2278,6 +2305,7 @@ Game.setChanges = function (changeArr, earnedAchs, method, noCalc) {
 	var price = 0;
 	var setCpsNegative = false;
 	var ObjectsOwned = Game.temp.ObjectsOwned;
+	var mobileUpgradeStates = Game.temp.mobileUpgradeStates;
 
 	for (var i = 0; i < changeArr.length; i++) {
 		var c = changeArr[i];
@@ -2308,6 +2336,11 @@ Game.setChanges = function (changeArr, earnedAchs, method, noCalc) {
 				Game.temp.kittensOwned += gObj.tempBought ? 1 : -1;
 			}
 			resetArr.push(gObj);
+		} else if (gObj.type === "mobileUpgrade") {
+			price += c.price || gObj.price;
+			var mobileStates = $.extend({}, Game.Get("mobileUpgradeStates"));
+			mobileStates[gObj.id] = (mobileStates[gObj.id] || 0) | 1;
+			Game.Set("mobileUpgradeStates", mobileStates);
 		}
 		setCpsNegative = setCpsNegative || c.setCpsNegative || gObj.setCpsNegative;
 	}
@@ -2332,6 +2365,7 @@ Game.setChanges = function (changeArr, earnedAchs, method, noCalc) {
 	Game.temp.ObjectsOwned = ObjectsOwned;
 	Game.temp.UpgradesOwned = Game.UpgradesOwned;
 	Game.temp.kittensOwned = Game.kittensOwned;
+	Game.temp.mobileUpgradeStates = mobileUpgradeStates;
 	Game.resetAchievements(toReturn.earnedAchs);
 	return toReturn;
 };
@@ -2359,6 +2393,15 @@ Game.calculateChanges = function (price, earnedAchs, setCpsNegative, method) {
 
 	var cpsObj = Game.CalculateCookiesPs(earnedAchs, method);
 	var gameCpsObj = Game.temp.cpsObj;
+	cpsObj.earnedUpgrades = [];
+	if (Game.mobileMode) {
+		Game.UpgradesById.forEach(function (upgrade) {
+			if (Game.isMobileUpgrade(upgrade) && !upgrade.getUnlocked() &&
+				upgrade.require && upgrade.require()) {
+				cpsObj.earnedUpgrades.push(upgrade);
+			}
+		});
+	}
 
 	var sign = setCpsNegative ? -1 : 1;
 	var cpscDiff = sign * Math.abs(gameCpsObj.cookiesPsPlusClicks - cpsObj.cookiesPsPlusClicks);
@@ -2856,6 +2899,11 @@ function getRecommendedListHTML(recObj) {
 	if (recObj.earnedAchs && recObj.earnedAchs.length > 0) {
 		str += ', <span class="earnedAchsSpan tooltipped">+' + recObj.earnedAchs.length +
 			" achievement" + (recObj.earnedAchs.length === 1 ? "" : "s") + "</span>";
+	}
+	if (recObj.cpsObj.earnedUpgrades && recObj.cpsObj.earnedUpgrades.length > 0) {
+		str += ', <span class="earnedUpgradesSpan tooltipped">unlocks ' +
+			recObj.cpsObj.earnedUpgrades.length + " upgrade" +
+			(recObj.cpsObj.earnedUpgrades.length === 1 ? "" : "s") + "</span>";
 	}
 
 	if (!byId("bankNone").checked) {

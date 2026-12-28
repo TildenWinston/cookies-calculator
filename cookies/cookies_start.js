@@ -8422,6 +8422,19 @@ $("#recommendedList").on("click", ".recPurchase", function (ev) {
 	}
 	Game.setTooltip({html: this.tooltipHtml, refEle: this}); //, position: 'below'
 	ev.stopPropagation();
+}).on("mouseenter", ".earnedUpgradesSpan", function (ev) {
+
+	var recObj = this.parentNode.recommendObj;
+	if (!recObj || !recObj.cpsObj.earnedUpgrades || !recObj.cpsObj.earnedUpgrades.length) { return false; }
+	if (!this.tooltipHtml) {
+		var str = "";
+		for (var i = 0; i < recObj.cpsObj.earnedUpgrades.length; i++) {
+			str += "<div>" + Game.escapeHTML(recObj.cpsObj.earnedUpgrades[i].iconName) + "</div>";
+		}
+		this.tooltipHtml = '<div class="tooltipAchsList">' + str + "</div>";
+	}
+	Game.setTooltip({html: this.tooltipHtml, refEle: this});
+	ev.stopPropagation();
 });
 
 $("#nextResearchSpan").on("click", function () {
