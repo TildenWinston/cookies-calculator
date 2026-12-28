@@ -1,0 +1,17 @@
+name: Regression tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  browser-regressions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: browser-actions/setup-chrome@v1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Run browser regression checks
+        run: python3 cookies/tests/run_browser_tests.py
