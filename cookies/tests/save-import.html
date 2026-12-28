@@ -82,6 +82,46 @@ document.getElementById("calculator").onload = function () {
 		setMode(false);
 	});
 
+	test("Building recommendations price and predict selected 1, 10, 50, and 100 batches", function () {
+		var data = productionSave([]);
+		data.buildings = {Cursor: {amount: 500}};
+		assert(game.importSave(encode(data)), "Batch recommendation setup failed");
+		var quantityIds = {1: "quantityOne", 10: "quantityTen", 50: "quantityFifty", 100: "quantityHundred"};
+		[false, true].forEach(function (mobileMode) {
+			setMode(mobileMode);
+			[1, 10, 50, 100].forEach(function (quantity) {
+				var radio = win.document.getElementById(quantityIds[quantity]);
+				radio.click();
+				game.update();
+				assert(game.buildingBuyInterval === quantity, "Selected quantity was not applied: " + quantity);
+				assert(win.localStorage.getItem("CCalc.BuildQuantity") === radio.id, "Selected quantity was not persisted");
+
+				var cursor = game.Objects.Cursor;
+				var recommendation = cursor.recommendObj;
+				var expectedPrice = 0;
+				for (var i = cursor.amount; i < cursor.amount + quantity; i++) {
+					var price = 15 * Math.pow(1.15, i);
+					expectedPrice += mobileMode ? price : Math.ceil(price);
+				}
+				if (mobileMode) { expectedPrice = Math.ceil(expectedPrice); }
+				assert(recommendation && recommendation.toAmount === cursor.amount + quantity,
+					"Recommendation target did not match batch " + quantity);
+				assert(recommendation.price === expectedPrice && recommendation.cpsObj.price === expectedPrice,
+					"Recommendation price did not match " + (mobileMode ? "mobile" : "desktop") + " bulk pricing");
+				var directPrediction = game.setChanges([
+					{gameObj: cursor, amount: cursor.amount + quantity}
+				], [], "CalculateBuildingGains");
+				near(recommendation.cpsObj.cookiesPsDiff, directPrediction.cookiesPsDiff,
+					"Batch CpS prediction");
+				assert(recommendation.rate === recommendation.cpsObj.rate && recommendation.rate > 0,
+					"Recommendation rank did not use the batch prediction");
+			});
+		});
+		win.document.getElementById("quantityOne").click();
+		setMode(false);
+		game.update();
+	});
+
 	test("Generated desktop and mobile saves match the building formula oracle", function () {
 		[
 			{cursor: 0, grandma: 0, farm: 0, buy: 1},
