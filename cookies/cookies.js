@@ -1770,8 +1770,11 @@ Game.update = function () {
 	Game.cookiesPs = 0;
 
 	Game.buildingBuyInterval = 1;
-	if (byId("multiBuildRecCheck").checked && byId("quantityTen").checked) {
-		Game.buildingBuyInterval = 10;
+	if (byId("multiBuildRecCheck").checked) {
+		var selectedQuantity = document.querySelector('[name="quantity"]:checked');
+		if (selectedQuantity) {
+			Game.buildingBuyInterval = Number(selectedQuantity.value) || 1;
+		}
 	}
 
 	Game.heavenlyMultiplier = Game.GetHeavenlyMultiplier();
@@ -2213,15 +2216,19 @@ Game.updateBuildings = function () {
 		sum.sell += sell;
 
 		if (!building.blacklistCheckbox.checked) {
+			var recommendationAmount = amount + Game.buildingBuyInterval;
+			var recommendationCpsObj = Game.buildingBuyInterval === 1 ? cpsObj :
+				Game.setChanges([{gameObj: building, amount: recommendationAmount}], [], "CalculateBuildingGains");
+			var recommendationPrice = building.getPriceSum(amount, recommendationAmount);
 			building.recommendObj = {
 				type: building.type,
-				name: building.getRecommendedName(building.amount + Game.buildingBuyInterval),
+				name: building.getRecommendedName(recommendationAmount),
 				gameObj: building,
-				toAmount: building.amount + Game.buildingBuyInterval,
-				price: Game.buildingBuyInterval === 10 ? buy10 : building.price,
+				toAmount: recommendationAmount,
+				price: recommendationPrice,
 				order: building.id,
-				cpsObj: cpsObj,
-				rate: cpsObj.rate
+				cpsObj: recommendationCpsObj,
+				rate: recommendationCpsObj.rate
 			};
 			Game.recommendList.push(building.recommendObj);
 		}
