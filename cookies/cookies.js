@@ -1217,8 +1217,15 @@ Game.HasMobileUpgrade = function (id) {
 	return Boolean((Game.Get("mobileUpgradeStates")[id] || 0) & 1);
 };
 
+Game.IsMobileUpgradeUnlocked = function (id) {
+	return Boolean((Game.Get("mobileUpgradeStates")[id] || 0) & 2);
+};
+
 Game.setMobileUpgrade = function (id, bought) {
 	var state = Game.mobileUpgradeStates[id] || 0;
+	if (id === 875 && bought) {
+		state = 2;
+	}
 	Game.mobileUpgradeStates[id] = (state & 2) | (bought ? 1 : 0);
 	Game.syncMobileControls();
 	Game.scheduleUpdate();
@@ -2322,7 +2329,7 @@ Game.updateUpgrades = function () {
 		}
 	}
 
-	if (Game.mobileMode && !Game.HasMobileUpgrade(875)) {
+	if (Game.mobileMode && Game.IsMobileUpgradeUnlocked(875) && !Game.HasMobileUpgrade(875)) {
 		var ambergrisPrice = Math.ceil(Math.max(1000000, Game.unbuffedCookiesPs * 3600));
 		Game.mobileAmbergrisCandidate.price = ambergrisPrice;
 		var ambergrisCpsObj = Game.setChanges([

@@ -662,6 +662,12 @@ document.getElementById("calculator").onload = function () {
 		assert(!game.recommendList.some(function (rec) { return rec.name === "Wrinkler ambergris"; }),
 			"Desktop recommendations should not include mobile ambergris");
 		setMode(true);
+		assert(!game.recommendList.some(function (rec) { return rec.name === "Wrinkler ambergris"; }),
+			"Ambergris should not be recommended before it is unlocked");
+
+		data.upgrades[875] = 2;
+		assert(game.importSave(encode(data)), "Unlocked ambergris setup failed");
+		setMode(true);
 
 		var baseline = game.unbuffedCookiesPs;
 		var recommendation = game.recommendList.find(function (rec) { return rec.name === "Wrinkler ambergris"; });
@@ -671,10 +677,13 @@ document.getElementById("calculator").onload = function () {
 		recommendation.gameObj.buy();
 		game.update();
 		assert(game.HasMobileUpgrade(875), "Ambergris recommendation did not enable the upgrade");
+		assert(!game.recommendList.some(function (rec) { return rec.name === "Wrinkler ambergris"; }),
+			"Ambergris should not remain recommended after purchase");
 		near(game.cookiesPs, baseline * 1.06, "Ambergris purchased production");
 		assert(game.UpgradesById[39].getPrice() === 990000000, "Ambergris upgrade price discount");
 
 		var scaledCost = productionSave([]);
+		scaledCost.upgrades[875] = 2;
 		scaledCost.buildings.Grandma = {amount: 300};
 		assert(game.importSave(encode(scaledCost)), "Scaled ambergris price setup failed");
 		recommendation = game.recommendList.find(function (rec) { return rec.name === "Wrinkler ambergris"; });
