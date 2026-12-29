@@ -1001,7 +1001,13 @@ var desktopOnlyUpgradeIds = {
 };
 
 Game.isMobileUpgrade = function (upgrade) {
-	return upgrade.id <= 874 && !desktopOnlyUpgradeIds[upgrade.id];
+	var unimplementedMobileUpgradeIds = {
+		470: 1, 471: 1, 472: 1, 473: 1, 476: 1, 543: 1, 544: 1, 545: 1, 546: 1,
+		547: 1, 548: 1, 549: 1, 550: 1, 551: 1, 552: 1, 553: 1, 554: 1, 555: 1,
+		556: 1, 557: 1, 558: 1, 559: 1, 610: 1, 611: 1, 620: 1, 818: 1, 866: 1
+	};
+	return upgrade.id <= 874 && !desktopOnlyUpgradeIds[upgrade.id] &&
+		!unimplementedMobileUpgradeIds[upgrade.id];
 };
 
 Game.mobileUpgradePrice = function (upgrade, arg) {
@@ -1195,6 +1201,10 @@ Game.Upgrade.prototype.setTooltipBlock = function () {
 	var desc = this.desc;
 	if (this.descFunc) {
 		desc = this.descFunc();
+	}
+	if (Game.mobileMode && typeof Game.getMobileUpgradeDescription === "function") {
+		var mobileUpgradeDesc = Game.getMobileUpgradeDescription(this);
+		if (mobileUpgradeDesc) { desc = mobileUpgradeDesc; }
 	}
 	if (this.unlockAt) {
 		if (this.unlockAt.require) {
