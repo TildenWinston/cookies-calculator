@@ -37,7 +37,95 @@
 		204: "Tap this achievement's slot.",
 		243: "Peruse the news.",
 		247: "Own <b>300</b> upgrades and <b>3,000</b> buildings.",
-		430: "Own <b>400</b> upgrades and <b>4,000</b> buildings."
+		430: "Own <b>400</b> upgrades and <b>4,000</b> buildings.",
+		0: "Bake <b>100</b> cookies in one ascension.",
+		162: "To summarize: really...",
+		500: "Ascend in a VR cookie universe.<q>prototype #810657</q>",
+		65: "Own at least 128 of the most expensive object.",
+		66: "Own at least 10 of each object.",
+		76: "Dislodge the cookie, then dunk it into the milk.<br>Unlocks the <b>Dislodge cookie</b> setting.<q>You did it!</q>",
+		127: "Own <b>2,000</b> buildings.<q></q>",
+		204: "Tap this achievement's slot.<q>All you had to do was ask.</q>",
+		243: "Peruse the news.<q></q>",
+		247: "Own <b>300</b> upgrades and <b>3,000</b> buildings.<q></q>",
+		430: "Own <b>400</b> upgrades and <b>4,000</b> buildings.<q></q>"
+	};
+	var upgradeDescriptions = {
+		36: "Cookie production <b>+1%</b>.",
+		55: "Cookie production <b>+4%</b>.",
+		56: "Cookie production <b>+4%</b>.",
+		64: "Unlocks research in the Special tab.",
+		74: "Contains the wrath of the elders, at least for a while.",
+		75: "Cookie production <b>+1%</b>.<q>Ooh, shiny.</q>",
+		169: "Cookie production <b>+3%</b>.",
+		170: "Cookie production <b>+3%</b>.",
+		171: "Cookie production <b>+3%</b>.",
+		172: "Cookie production <b>+3%</b>.",
+		173: "Cookie production <b>+3%</b>.",
+		174: "Cookie production <b>+3%</b>.",
+		256: "Cookie production <b>+4%</b>.",
+		257: "Cookie production <b>+4%</b>.",
+		264: "Allows you to manage permanent upgrade slots.",
+		265: "Allows you to manage permanent upgrade slots.",
+		266: "Allows you to manage permanent upgrade slots.",
+		267: "Allows you to manage permanent upgrade slots.",
+		268: "Allows you to manage permanent upgrade slots.",
+		325: "Cookie production from power clicks <b>+3%</b>.<br>Power clicks accumulate <b>1 minute faster</b>.",
+		331: "The golden switch passively boosts production.",
+		332: "The golden switch passively boosts production.",
+		531: "Cookie production <b>+1%</b>.",
+		640: "Cookie production from power click buffs <b>+2%</b>.<br>Must own Power clicks.",
+		645: "Cookie production <b>+3%</b>.",
+		776: "Cookie production <b>+1%</b>.<q>Distances nullified.</q>"
+	};
+	[274,275,276,277,278,279,280].forEach(function (id) {
+		var levels = {274: ["28", "10"], 275: ["26", "15"], 276: ["24", "20"],
+			277: ["22", "25"], 278: ["20", "30"], 279: ["18", "35"], 280: ["16", "40"]};
+		upgradeDescriptions[id] = "Power clicks produce offline cookies every <b>" + levels[id][0] +
+			" minutes</b>.<br>Offline power-click capacity <b>" + levels[id][1] + "</b>.";
+	});
+	[353,354,355,356,357,358,359].forEach(function (id) {
+		var index = id - 353;
+		var clicks = [3,4,5,6,7,8,9][index];
+		var boost = [6,7,8,9,10,11,12][index];
+		var duration = [15,20,25,30,35,40,45][index];
+		upgradeDescriptions[id] = "Power clicks give <b>" + clicks + " times</b> as many cookies.<br>" +
+			"Cookie production <b>+" + boost + "%</b> for <b>" + duration + " seconds</b>.";
+	});
+	[182,183,184,185,209].forEach(function (id) {
+		upgradeDescriptions[id] = "Adds this biscuit to your seasonal cookies.";
+	});
+	Game.getMobileUpgradeDescription = function (upgrade) {
+		if (!Game.mobileMode) { return undefined; }
+		if (upgradeDescriptions[upgrade.id]) { return upgradeDescriptions[upgrade.id]; }
+		var desc = upgrade.desc;
+		if (!desc) { return undefined; }
+		desc = desc.replace(/Clicking/gi, "Tapping")
+			.replace(/The mouse/gi, "Tapping")
+			.replace(/buildings?/gi, "objects")
+			.replace(/Grandmas are twice as efficient\./g, "Grandma production doubled.")
+			.replace(/you own/g, "how many eggs you've found")
+			.replace(/per You/g, "per you");
+		desc = desc.replace(/<div class="unshackled">[\s\S]*?<\/div><div class="line"><\/div>/, "");
+		return desc;
+	};
+
+	Game.isMobileUpgradeUnlockedByRules = function (upgrade) {
+		if (!Game.mobileMode) { return false; }
+		if (upgrade.id === 152) {
+			return byId("cookiesBaked").parsedValue >= 25 && Game.season === "christmas";
+		}
+		if (upgrade.pool === "tech") {
+			var chain = Game.UpgradesByPool.tech || [];
+			var index = chain.indexOf(upgrade);
+			return index > 0 && chain[index - 1].getBought();
+		}
+		return false;
+	};
+
+	Game.syncMobileAchievementAndUpgradeRules = function () {
+		var wake = Game.AchievementsById[0];
+		if (wake) { wake.threshold = Game.mobileMode ? 100 : 1; }
 	};
 	Game.isMobileAchievementDefined = function (achievement) {
 		return achievementRanges.some(function (range) {
@@ -51,7 +139,18 @@
 		return Game.mobileMode && achievementNames[achievement.id] || achievement.dname;
 	};
 	Game.getMobileAchievementDescription = function (achievement) {
-		return Game.mobileMode ? achievementDescriptions[achievement.id] : undefined;
+		if (!Game.mobileMode) { return undefined; }
+		if (achievementDescriptions[achievement.id]) { return achievementDescriptions[achievement.id]; }
+		var desc = achievement.desc;
+		if (!desc) { return undefined; }
+		if ([30,31,32,33,100,145,146,244,245,337,376,377,473,574,640].indexOf(achievement.id) !== -1) {
+			desc = desc.replace(/from clicking/gi, "from tapping").replace(/from the mouse/gi, "from tapping");
+		}
+		desc = desc.replace(/([0-9]+(?:\.[0-9]+)?(?:e[+-]?[0-9]+))/gi, function (match) {
+			var value = Number(match);
+			return isFinite(value) && value >= 1e21 ? Game.abbreviateNumber(value, 0, true) : match;
+		});
+		return desc;
 	};
 	Game.getAchievementsTotal = function () {
 		return Game.mobileMode ? 567 : Game.AchievementsTotal;

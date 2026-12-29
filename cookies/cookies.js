@@ -1141,6 +1141,11 @@ Game.Get = function (key) {
 
 Game.setMobileMode = function (mobileMode, recalculate) {
 	Game.mobileMode = Boolean(mobileMode);
+	if (!Game.desktopMaxCountedUpgrades) { Game.desktopMaxCountedUpgrades = 716; }
+	Game.maxCountedUpgrades = Game.mobileMode ? 687 : Game.desktopMaxCountedUpgrades;
+	if (typeof Game.syncMobileAchievementAndUpgradeRules === "function") {
+		Game.syncMobileAchievementAndUpgradeRules();
+	}
 	Game.syncMobileControls();
 	if (recalculate !== false) {
 		Game.scheduleUpdate();
@@ -2015,8 +2020,11 @@ Game.update = function () {
 		upgrade = Game.UpgradesById[i];
 		upgrade.setPrice();
 
-		if ((!Game.mobileMode || Game.isMobileUpgrade(upgrade)) && !upgrade.unlocked && upgrade.require) {
-			upgrade.unlocked = Boolean(upgrade.require());
+		if ((!Game.mobileMode || Game.isMobileUpgrade(upgrade)) && !upgrade.unlocked &&
+			((upgrade.require && upgrade.require()) ||
+			(Game.mobileMode && typeof Game.isMobileUpgradeUnlockedByRules === "function" &&
+				Game.isMobileUpgradeUnlockedByRules(upgrade)))) {
+			upgrade.unlocked = true;
 		}
 
 		if (checkUpgrades && !upgrade.hidden && !upgrade.bought && !upgrade.blacklistCheckbox.checked && upgrade.groups.countedUpgrade &&
@@ -2330,7 +2338,13 @@ Game.updateUpgrades = function () {
 	}
 
 	if (Game.mobileMode && Game.IsMobileUpgradeUnlocked(875) && !Game.HasMobileUpgrade(875)) {
-		var ambergrisPrice = Math.ceil(Math.max(1000000, Game.unbuffedCookiesPs * 3600));
+		var ambergrisBasePrice = Math.max(1000000, Game.unbuffedCookiesPs * 3600);
+		var ambergrisPrice = Game.mobileUpgradePrice({
+			id: 875,
+			basePrice: ambergrisBasePrice,
+			groups: {},
+			pool: ""
+	});
 		Game.mobileAmbergrisCandidate.price = ambergrisPrice;
 		var ambergrisCpsObj = Game.setChanges([
 			{gameObj: Game.mobileAmbergrisCandidate, price: ambergrisPrice}
@@ -2378,6 +2392,7 @@ Game.setChanges = function (changeArr, earnedAchs, method, noCalc) {
 
 			if (gObj.toggleInto && gObj.isChild) {
 				gObj.toggleInto.setBought();
+				resetArr.push(gObj.toggleInto);
 			} else {
 				gObj.setBought();
 			}
@@ -2450,7 +2465,9 @@ Game.calculateChanges = function (price, earnedAchs, setCpsNegative, method) {
 	if (Game.mobileMode) {
 		Game.UpgradesById.forEach(function (upgrade) {
 			if (Game.isMobileUpgrade(upgrade) && !upgrade.getUnlocked() &&
-				upgrade.require && upgrade.require()) {
+				((upgrade.require && upgrade.require()) ||
+				(typeof Game.isMobileUpgradeUnlockedByRules === "function" &&
+					Game.isMobileUpgradeUnlockedByRules(upgrade)))) {
 				cpsObj.earnedUpgrades.push(upgrade);
 			}
 		});
@@ -3813,6 +3830,7 @@ function _importSave(save, noAlerts, mobileMode, mobileState) {
 	}
 
 	//set after to make sure it's properly limited by elder spice
+	Game.updateMaxWrinklers(true);
 	Game.setInput("#numWrinklersIn", wrinklers);
 
 	Game.killBuffs();

@@ -784,6 +784,86 @@ document.getElementById("calculator").onload = function () {
 		assert(!game.AchievementsById[0].won, "Calculator state inflated cookies baked");
 	});
 
+	test("Imported 14-wrinkler state is not clamped to the stale desktop maximum", function () {
+		var data = productionSave(["Elder spice"]);
+		data.dragonAura = game.dragonAurasByName["Dragon Guts"].id;
+		data.wrinklers = Array.from({length: 14}, function () { return {s: 1, t: 0}; });
+		assert(game.importSave(encode(data)), "14-wrinkler setup failed");
+		assert(game.mobileMode && game.maxWrinklers === 14, "Mobile wrinkler maximum");
+		assert(input("numWrinklersIn") === 14, "Active wrinkler count was clamped");
+		near(game.cpsSucked, 0.84, "14-wrinkler suck rate");
+	});
+
+	test("Unimplemented upgrades are excluded and counted totals switch by mode", function () {
+		[470, 471, 472, 543, 559, 611, 866].forEach(function (id) {
+			assert(!game.isMobileUpgrade(game.UpgradesById[id]), "Unimplemented mobile upgrade " + id);
+		});
+		assert(game.isMobileUpgrade(game.UpgradesById[36]), "Implemented mobile upgrade excluded");
+		setMode(true);
+		assert(game.maxCountedUpgrades === 687, "Mobile counted-upgrade total");
+		setMode(false);
+		assert(game.maxCountedUpgrades === 716, "Desktop counted-upgrade total");
+		setMode(true);
+	});
+
+	test("Child toggle prediction resets its parent temporary state", function () {
+		var data = productionSave(["Elder Covenant"]);
+		assert(game.importSave(encode(data)), "Elder Covenant setup failed");
+		var revoke = game.GetUpgrade("Revoke Elder Covenant");
+		var covenant = game.GetUpgrade("Elder Covenant");
+		assert(covenant.tempBought === true, "Parent was not initially bought");
+		game.setPredictiveMode();
+		game.setChanges([{gameObj: revoke}], []);
+		assert(covenant.tempBought === true, "Parent toggle temp state leaked");
+		game.predictiveMode = false;
+		game.update();
+	});
+
+	test("Mobile Wake and bake uses 100 and desktop uses 1", function () {
+		var data = productionSave([]);
+		data.cookiesEarned = data.cookiesReset = 99;
+		assert(game.importSave(encode(data)), "Wake and bake setup failed");
+		assert(game.AchievementsById[0].threshold === 100, "Mobile Wake and bake threshold");
+		assert(game.getMobileAchievementDescription(game.AchievementsById[0]).indexOf("100") !== -1,
+			"Mobile Wake and bake description");
+		setMode(false);
+		assert(game.AchievementsById[0].threshold === 1, "Desktop Wake and bake threshold");
+		setMode(true);
+	});
+
+	test("Mobile research and festive-hat unlock rules predict earned upgrades", function () {
+		var data = productionSave(["Exotic nuts"]);
+		data.cookiesEarned = 25;
+		data.season = "christmas";
+		assert(game.importSave(encode(data)), "Mobile unlock setup failed");
+		assert(game.UpgradesById[71].unlocked, "Communal brainsweep not unlocked after Exotic nuts");
+		assert(game.GetUpgrade("A festive hat").unlocked, "A festive hat not unlocked in Christmas");
+		game.setPredictiveMode();
+		var exotic = game.GetUpgrade("Exotic nuts");
+		exotic.setBought(false);
+		exotic.resetTemp();
+		var communal = game.UpgradesById[71];
+		var prediction = game.setChanges([{gameObj: communal}], []);
+		assert(Array.isArray(prediction.earnedUpgrades), "Mobile earned-upgrade prediction missing");
+		game.predictiveMode = false;
+		game.update();
+	});
+
+	test("Mobile upgrade text overrides effect-changing descriptions", function () {
+		var data = productionSave([]);
+		assert(game.importSave(encode(data)), "Mobile text setup failed");
+		var chimera = game.getMobileUpgradeDescription(game.GetUpgrade("Chimera"));
+		assert(chimera.indexOf("3%") !== -1 && chimera.indexOf("1 minute faster") !== -1,
+			"Chimera mobile description");
+		var fortune = game.getMobileUpgradeDescription(game.UpgradesById[640]);
+		assert(fortune.indexOf("power click buffs") !== -1, "Fortune 102 mobile description");
+		var bingo = game.getMobileUpgradeDescription(game.UpgradesById[64]);
+		assert(bingo.indexOf("Special tab") !== -1, "Bingo center mobile description");
+		setMode(false);
+		assert(!game.getMobileUpgradeDescription(game.GetUpgrade("Chimera")), "Desktop mobile text leak");
+		setMode(true);
+	});
+
 	document.getElementById("results").textContent = results.join("\n");
 	window.testResults = results;
 };
