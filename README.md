@@ -2,6 +2,8 @@
 
 A snapshot of [Patsy's Cookies Calculator](https://coderpatsy.bitbucket.io/cookies/cookies.html), for Cookie Clicker version 2.052. This is a copy of the publicly served files, not a fork of the original source repository, so it does not include that repository's history.
 
+Once deployed, the calculator is available at [tildenwinston.github.io/cookies-calculator/](https://tildenwinston.github.io/cookies-calculator/). GitHub Actions deploys the site on pushes to `main` and can also be run manually. In the repository's **Settings > Pages**, set the build and deployment source to **GitHub Actions**.
+
 To run it locally, serve this directory as a static website and open `/cookies/cookies.html`. For example:
 
 ```shell
